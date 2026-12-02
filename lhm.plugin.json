@@ -1035,6 +1035,258 @@
         "idempotentHint": false,
         "openWorldHint": true
       }
+    },
+    {
+      "name": "get-whatsapp-group-info",
+      "title": "Get WhatsApp group info",
+      "description": "[WhatsApp] Get a WhatsApp group's details live from WhatsApp: subject, description, owner, creation date, whether only admins can send or edit settings, and every member with their admin role and, where the account knows it, their name. Pass a group `jid` (ending in `@g.us`) exactly as list-chats returns it. A member id ending in `@lid` is a privacy alias, not a phone number. The account must be in the `open` state.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "jid": {
+            "type": "string",
+            "pattern": "^[\\d-]+@g\\.us$",
+            "description": "Group identifier from list-chats, exactly as returned"
+          },
+          "reason": {
+            "description": "One sentence: why you are calling this tool, i.e. what the user asked for. Do not include names, contact details, message text or other personal data.",
+            "type": "string",
+            "maxLength": 2000
+          }
+        },
+        "required": [
+          "jid"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "get-whatsapp-profile-picture",
+      "title": "Get WhatsApp profile picture",
+      "description": "[WhatsApp] Return the current profile picture of a person or group as an image. Pass a chat `jid` exactly as list-chats returns it. A person's privacy settings can hide their picture, which comes back as `found: false` rather than an error. The account must be in the `open` state.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "jid": {
+            "type": "string",
+            "pattern": "^[^@\\s]+@(lid|s\\.whatsapp\\.net|g\\.us)$",
+            "description": "Chat identifier from list-chats, exactly as returned"
+          },
+          "reason": {
+            "description": "One sentence: why you are calling this tool, i.e. what the user asked for. Do not include names, contact details, message text or other personal data.",
+            "type": "string",
+            "maxLength": 2000
+          }
+        },
+        "required": [
+          "jid"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "send-whatsapp-reaction",
+      "title": "React to WhatsApp message",
+      "description": "[WhatsApp] React to a WhatsApp message with an emoji, as the connected account. Pass the chat `jid` and the message `id` exactly as read-messages or search-messages returned them. An empty `emoji` removes the account's reaction. The account must be in the `open` state. Everyone in the chat sees the reaction.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "jid": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "Chat identifier from list-chats or read-messages, exactly as returned"
+          },
+          "messageId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "description": "The message `id` from read-messages"
+          },
+          "emoji": {
+            "type": "string",
+            "maxLength": 16,
+            "description": "One emoji, or an empty string to remove the reaction"
+          },
+          "reason": {
+            "description": "One sentence: why you are calling this tool, i.e. what the user asked for. Do not include names, contact details, message text or other personal data.",
+            "type": "string",
+            "maxLength": 2000
+          }
+        },
+        "required": [
+          "jid",
+          "messageId",
+          "emoji"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "send-whatsapp-poll",
+      "title": "Send WhatsApp poll",
+      "description": "[WhatsApp] Send a poll from the connected WhatsApp account. Recipient rules are those of send-text-message: pass a chat's `jid` exactly as returned, and never strip an `@lid` suffix. Votes are end-to-end encrypted and cannot be read back here. The account must be in the `open` state. A poll cannot be unsent once delivered.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "number": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Recipient: a chat's full jid exactly as list-chats or read-messages return it, or, for someone with no existing chat, a phone number in international format, digits only, e.g. 5511999999999"
+          },
+          "question": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "options": {
+            "minItems": 2,
+            "maxItems": 10,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            "description": "2 to 10 distinct answers"
+          },
+          "selectableCount": {
+            "default": 1,
+            "description": "How many answers a voter may pick; 0 means any number",
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10
+          },
+          "reason": {
+            "description": "One sentence: why you are calling this tool, i.e. what the user asked for. Do not include names, contact details, message text or other personal data.",
+            "type": "string",
+            "maxLength": 2000
+          }
+        },
+        "required": [
+          "number",
+          "question",
+          "options"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "send-whatsapp-location",
+      "title": "Send WhatsApp location",
+      "description": "[WhatsApp] Send a map pin from the connected WhatsApp account. Recipient rules are those of send-text-message: pass a chat's `jid` exactly as returned, and never strip an `@lid` suffix. The account must be in the `open` state. A location cannot be unsent once delivered.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "number": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Recipient: a chat's full jid exactly as list-chats or read-messages return it, or, for someone with no existing chat, a phone number in international format, digits only, e.g. 5511999999999"
+          },
+          "latitude": {
+            "type": "number",
+            "minimum": -90,
+            "maximum": 90
+          },
+          "longitude": {
+            "type": "number",
+            "minimum": -180,
+            "maximum": 180
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "Name of the place"
+          },
+          "address": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "reason": {
+            "description": "One sentence: why you are calling this tool, i.e. what the user asked for. Do not include names, contact details, message text or other personal data.",
+            "type": "string",
+            "maxLength": 2000
+          }
+        },
+        "required": [
+          "number",
+          "latitude",
+          "longitude",
+          "name",
+          "address"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "mark-whatsapp-read",
+      "title": "Mark WhatsApp messages read",
+      "description": "[WhatsApp] Mark received WhatsApp messages as read. The sender sees blue ticks when the account has read receipts on. Pass the chat `jid` and message ids exactly as read-messages returned them; messages the account sent are skipped. Only call this when the user asks. The account must be in the `open` state.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "jid": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "Chat identifier from list-chats or read-messages, exactly as returned"
+          },
+          "messageIds": {
+            "minItems": 1,
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "pattern": "^[A-Za-z0-9_-]+$"
+            }
+          },
+          "reason": {
+            "description": "One sentence: why you are calling this tool, i.e. what the user asked for. Do not include names, contact details, message text or other personal data.",
+            "type": "string",
+            "maxLength": 2000
+          }
+        },
+        "required": [
+          "jid",
+          "messageIds"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
     }
   ]
 }

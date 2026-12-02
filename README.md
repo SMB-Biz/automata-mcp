@@ -179,7 +179,7 @@ More: [email connection docs](https://www.getautomata.app/docs/connections/email
 
 ## MCP tools
 
-Automata has 26 MCP tools; a connection only exposes the tools for its kind. Full reference: <https://www.getautomata.app/docs/reference/mcp-tools>.
+Automata has 32 MCP tools; a connection only exposes the tools for its kind. Full reference: <https://www.getautomata.app/docs/reference/mcp-tools>.
 
 | Connector | Tool | What it does |
 |---|---|---|
@@ -190,6 +190,12 @@ Automata has 26 MCP tools; a connection only exposes the tools for its kind. Ful
 | | `send-text-message` | Send a text message (**write**) |
 | | `send-whatsapp-image` | Send a JPEG or PNG image with an optional caption (**write**) |
 | | `download-whatsapp-media` | The photo, video, voice note or file a message carries (opt-in) |
+| | `get-whatsapp-group-info` | A group's subject, description, settings, members and admins |
+| | `get-whatsapp-profile-picture` | A person's or group's current profile picture |
+| | `send-whatsapp-reaction` | React to a message with an emoji, or remove the reaction (**write**) |
+| | `send-whatsapp-poll` | Send a poll (**write**) |
+| | `send-whatsapp-location` | Send a map pin (**write**) |
+| | `mark-whatsapp-read` | Mark received messages as read (**write**, opt-in) |
 | Telegram | `get-telegram-status` | Whether the account is linked and online, and sync progress |
 | | `list-telegram-chats` | Synced chats in scope: private chats, groups, supergroups, channels |
 | | `read-telegram-messages` | One chat's messages, newest first, paged |
