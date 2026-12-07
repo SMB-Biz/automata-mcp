@@ -90,6 +90,33 @@ const sendBody = z.object({
   text: z.string().min(1).max(4096),
 })
 
+// Telegram's poll limits, re-checked here: the app validates too, but the
+// bridge is the last thing before Telegram and other callers may not.
+const sendPollBody = z.object({
+  chatId: z.string().regex(/^-?\d{1,20}$/, 'a chat id as a string of digits'),
+  question: z.string().min(1).max(300),
+  options: z.array(z.string().min(1).max(100)).min(2).max(12),
+  type: z.enum(['quiz', 'regular']).default('regular'),
+  correctOptionIndex: z.number().int().min(0).max(11).optional(),
+  explanation: z.string().min(1).max(200).optional(),
+  isAnonymous: z.boolean().default(true),
+  allowsMultipleAnswers: z.boolean().default(false),
+}).superRefine((poll, ctx) => {
+  const refuse = (message: string) => ctx.addIssue({ code: 'custom', message })
+  if (poll.type === 'quiz') {
+    if (poll.correctOptionIndex === undefined) refuse('correctOptionIndex: required for a quiz poll')
+    else if (poll.correctOptionIndex >= poll.options.length) refuse('correctOptionIndex: not an index into options')
+    if (poll.allowsMultipleAnswers) refuse('allowsMultipleAnswers: a quiz poll takes one answer')
+    if (poll.explanation !== undefined && poll.explanation.split('\n').length > 3) {
+      refuse('explanation: at most 2 line feeds')
+    }
+  }
+  else {
+    if (poll.correctOptionIndex !== undefined) refuse('correctOptionIndex: only for quiz polls')
+    if (poll.explanation !== undefined) refuse('explanation: only for quiz polls')
+  }
+})
+
 const sendPhotoBody = z.object({
   chatId: z.string().regex(/^-?\d{1,20}$/, 'a chat id as a string of digits'),
   // Telegram's caption limit for an ordinary account; empty = no caption.
@@ -208,6 +235,13 @@ export function createBridgeServer(manager: SessionManager, config: BridgeConfig
         const bytes = Buffer.from(image, 'base64')
         if (bytes.length === 0 || bytes.length > MAX_PHOTO_IMAGE_BYTES) throw new HttpError(400, 'image: empty or too large')
         return { status: 200, body: await manager.sendPhoto(id, chatId, bytes, mimeType, caption) }
+      },
+    },
+    {
+      label: 'POST /sessions/:id/send-poll', method: 'POST', pattern: /^\/sessions\/([^/]+)\/send-poll$/, access: 'session', needsTelegram: true,
+      handle: async ({ id, body }) => {
+        const { chatId, ...poll } = parse(sendPollBody, body)
+        return { status: 200, body: await manager.sendPoll(id, chatId, poll) }
       },
     },
     {

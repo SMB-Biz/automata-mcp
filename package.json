@@ -18,6 +18,7 @@
     "test:throttle": "node --test apps/web/test/attempt-log.test.mjs",
     "test:telegram-bridges": "node --test apps/web/test/telegram-bridges.test.mjs",
     "test:telegram-search": "node --test apps/web/test/telegram-search.test.mjs",
+    "test:telegram-poll": "node --test apps/web/test/telegram-poll.test.mjs",
     "test:interactive": "node --test apps/web/test/whatsapp-interactive.test.mjs",
     "test:jid": "node --test apps/web/test/chat-jid.test.mjs",
     "test:pairing-number": "node --test apps/web/test/pairing-number.test.mjs",

@@ -80,6 +80,19 @@ export interface SessionState {
   }
 }
 
+/** A poll to send, as the app validated it (`send-telegram-poll`). */
+export interface SendPollInput {
+  question: string
+  options: string[]
+  type: 'quiz' | 'regular'
+  /** 0-based index into `options`; set exactly when `type` is `quiz`. */
+  correctOptionIndex?: number
+  /** Quiz only: shown on a wrong answer. */
+  explanation?: string
+  isAnonymous: boolean
+  allowsMultipleAnswers: boolean
+}
+
 export interface BridgeLoad {
   /** Live updates received and not yet applied, across sessions. */
   pending: number
@@ -664,6 +677,30 @@ export class SessionManager {
       caption,
       parseMode: false,
       forceDocument: false,
+    }))
+  }
+
+  /**
+   * One native poll. A quiz carries its correct answer in
+   * `InputMediaPoll.correctAnswers` (0-based indexes), which is what makes
+   * Telegram reveal it once a voter answers; `solution` is the explanation
+   * shown on a wrong answer. Text is never parsed for formatting, like a
+   * text send. teleproto's `sendPoll` builds that media and sends it.
+   */
+  async sendPoll(
+    id: string,
+    chatId: string,
+    poll: SendPollInput,
+  ): Promise<{ chatId: string, messageId: number, date: string }> {
+    return this.sendTo(id, chatId, (client, peer) => client.sendPoll(peer, {
+      question: poll.question,
+      answers: poll.options,
+      quiz: poll.type === 'quiz',
+      correctAnswers: poll.correctOptionIndex === undefined ? undefined : [poll.correctOptionIndex],
+      solution: poll.explanation,
+      publicVoters: !poll.isAnonymous,
+      multipleChoice: poll.allowsMultipleAnswers,
+      parseMode: false,
     }))
   }
 

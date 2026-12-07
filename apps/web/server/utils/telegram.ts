@@ -2,6 +2,7 @@ import type { AppInstance } from './app-db'
 import type { McpAuth } from './mcp-auth'
 import { assertChatAllowed, type McpScope } from './mcp-scope'
 import type { SendImage } from './send-image'
+import type { TelegramPollInput } from './telegram-poll'
 import { findTelegramBridge, newSessionTelegramBridge, parseTelegramBridges, type DeploymentTelegramBridge } from './telegram-bridges'
 import { assertNever, type ConnectionState } from '#shared/connection'
 
@@ -295,6 +296,10 @@ export function createTelegramBridge(creds: TelegramCredentials) {
     // in to. The bridge stores it and fetches at backfill's own pace.
     backfill: (chatId: string, channel: boolean) => client<BridgeBackfill>(`${session}/backfill`, { method: 'POST', body: { chatId, channel } }),
     send: (chatId: string, text: string) => client<BridgeSent>(`${session}/send`, { method: 'POST', body: { chatId, text } }),
+    sendPoll: (chatId: string, poll: TelegramPollInput) => client<BridgeSent>(`${session}/send-poll`, {
+      method: 'POST',
+      body: { chatId, ...poll },
+    }),
     // One photo as base64 in JSON, like every other bridge route; the bridge
     // caps this route's body to fit `MAX_SEND_IMAGE_BYTES`. Longer deadline:
     // the bridge answers only once Telegram has the upload.
@@ -426,7 +431,7 @@ export async function resolveTelegramSendTarget(
   bridge: TelegramBridge,
   scope: McpScope,
   recipient: { chatId?: string, username?: string },
-  what: 'message' | 'image',
+  what: 'message' | 'image' | 'poll',
 ): Promise<string> {
   let target: string
   if (recipient.chatId) {

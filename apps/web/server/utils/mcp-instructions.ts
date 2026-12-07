@@ -154,6 +154,8 @@ export const TELEGRAM_INSTRUCTIONS = [
   'interpreted — and cannot be undone from here. Confirm with the user before sending.',
   '`send-telegram-image` sends one JPEG or PNG as a photo, from a public `imageUrl` or from',
   '`imageBase64`; its caption is limited to 1024 characters.',
+  '`send-telegram-poll` sends a native poll; with `type: "quiz"` and `correctOptionIndex`',
+  'Telegram reveals the correct answer once someone answers.',
 ].join(' ')
 
 export const IMAP_INSTRUCTIONS = [
