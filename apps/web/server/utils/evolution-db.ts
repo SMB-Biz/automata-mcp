@@ -1580,6 +1580,54 @@ export async function findMessageInChats(
   return rows[0]
 }
 
+/**
+ * `findMessageInChats` for several ids in one statement: each message's stored
+ * key, **only if it sits in one of `jids`**, keyed by its WhatsApp id. Ids not
+ * found are absent from the answer; what that means is the caller's call.
+ *
+ * One statement, not one per id: every query on the shared pool takes the
+ * connection's slot (one in flight, eight waiting, then 429 — `sharedPoolFor`),
+ * so looking ids up in parallel failed any batch of ten or more, and looking
+ * them up one after another paid a round trip, and on a server without
+ * `message_instance_chat_ts_idx` a scan, per id. The fork's
+ * `Message_instanceId_key_unique` index serves both `ANY` lists.
+ *
+ * Copies of one message collapse to the newest, deterministically, as in
+ * `findMessageInChats`. `tag` names the caller in the log on failure.
+ */
+export async function findMessageKeysInChats(
+  instance: AppInstance,
+  jids: readonly [string, ...string[]],
+  messageIds: readonly string[],
+  tag: string,
+): Promise<Map<string, MessageKey>> {
+  if (!messageIds.length) return new Map()
+
+  const { query } = await evolutionDbFor(instance)
+  const instanceId = await resolveEvolutionInstanceId(instance)
+
+  let rows: Array<{ key: MessageKey | null }>
+  try {
+    rows = await query(sql => sql<Array<{ key: MessageKey | null }>>`
+      SELECT DISTINCT ON (key->>'id') key
+      FROM "Message"
+      WHERE "instanceId" = ${instanceId}
+        AND key->>'remoteJid' = ANY(${[...jids]}::text[])
+        AND key->>'id' = ANY(${[...messageIds]}::text[])
+      ORDER BY key->>'id', "messageTimestamp" DESC, id
+    `)
+  }
+  catch (error) {
+    throw readFailure(tag, 'Reading the messages is temporarily unavailable', error)
+  }
+
+  const keys = new Map<string, MessageKey>()
+  for (const { key } of rows) {
+    if (key?.id) keys.set(key.id, key)
+  }
+  return keys
+}
+
 export interface LidLocalPartOptions {
   /** Only messages with `messageTimestamp` (unix seconds) at or after this. */
   since?: number

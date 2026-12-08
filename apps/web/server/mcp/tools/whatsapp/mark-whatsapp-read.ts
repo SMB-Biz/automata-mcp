@@ -1,9 +1,10 @@
 import { z } from 'zod'
 
 /**
- * Write tool: send read receipts for received messages. Each id is looked up
- * inside the requested chat only. Changes what the sender sees (blue ticks),
- * so it is opt-in: "All actions" does not include it.
+ * Write tool: send read receipts for received messages. The ids are looked up
+ * together, in one read, inside the requested chat only (`storedMessageKeys`);
+ * one missing id refuses the whole call. Changes what the sender sees (blue
+ * ticks), so it is opt-in: "All actions" does not include it.
  */
 export default defineKindTool({
   name: 'mark-whatsapp-read',
@@ -20,7 +21,7 @@ export default defineKindTool({
     messageIds: z.array(z.string().min(1).max(200).regex(/^[A-Za-z0-9_-]+$/, 'a WhatsApp message id')).min(1).max(50),
   },
   handler: async ({ jid, messageIds }) => {
-    const keys = await Promise.all(messageIds.map(id => storedMessageKey(jid, id)))
+    const keys = await storedMessageKeys(jid, messageIds, '[mark-read]')
     const readMessages = keys.filter(key => !key.fromMe)
       .map(key => ({ id: key.id, remoteJid: key.remoteJid, fromMe: false, ...(key.participant && { participant: key.participant }) }))
     if (!readMessages.length) return { marked: 0, note: 'Every message given was sent by this account, so there was nothing to mark.' }

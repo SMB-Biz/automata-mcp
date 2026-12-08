@@ -43,3 +43,33 @@ export async function storedMessageKey(jid: string, messageId: string): Promise<
   }
   return { ...row.key, id: row.key.id, remoteJid: row.key.remoteJid }
 }
+
+/** How many missing ids a refusal names before it says "and N more". */
+const MISSING_IDS_NAMED = 10
+
+/**
+ * `storedMessageKey` for a list, in one database read (`findMessageKeysInChats`).
+ * Duplicate ids count once. All or nothing: if any id is not in the requested
+ * chat, the call is refused naming the ids, so the caller can retry without
+ * them and nothing is acted on until every id resolved.
+ */
+export async function storedMessageKeys(jid: string, messageIds: readonly string[], tag: string): Promise<Array<MessageKey & { id: string, remoteJid: string }>> {
+  const { instance, scope } = useMcpAuth()
+  const chat = expandChat(scope, await lidLinks(instance), jid)
+  const ids = [...new Set(messageIds)]
+  const found = await findMessageKeysInChats(instance, chat.jids, ids, tag)
+
+  const missing = ids.filter(id => !found.get(id)?.remoteJid)
+  if (missing.length) {
+    const named = missing.slice(0, MISSING_IDS_NAMED).join(', ')
+    const more = missing.length > MISSING_IDS_NAMED ? ` and ${missing.length - MISSING_IDS_NAMED} more` : ''
+    throw createError({
+      statusCode: 404,
+      message: `No message with id ${named}${more} in this chat. Pass message ids exactly as read-messages returned them, with the same jid. Nothing was changed.`,
+    })
+  }
+  return ids.map((id) => {
+    const key = found.get(id)!
+    return { ...key, id, remoteJid: key.remoteJid! }
+  })
+}
