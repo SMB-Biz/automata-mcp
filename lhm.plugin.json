@@ -1074,7 +1074,8 @@
         "properties": {
           "jid": {
             "type": "string",
-            "pattern": "^[^@\\s]+@(lid|s\\.whatsapp\\.net|g\\.us)$",
+            "maxLength": 200,
+            "pattern": "^[^@\\s]+@[^@\\s]+$",
             "description": "Chat identifier from list-chats, exactly as returned"
           },
           "reason": {
@@ -1103,8 +1104,8 @@
         "properties": {
           "jid": {
             "type": "string",
-            "minLength": 1,
             "maxLength": 200,
+            "pattern": "^[^@\\s]+@[^@\\s]+$",
             "description": "Chat identifier from list-chats or read-messages, exactly as returned"
           },
           "messageId": {
@@ -1116,7 +1117,7 @@
           },
           "emoji": {
             "type": "string",
-            "maxLength": 16,
+            "maxLength": 64,
             "description": "One emoji, or an empty string to remove the reaction"
           },
           "reason": {
@@ -1255,8 +1256,8 @@
         "properties": {
           "jid": {
             "type": "string",
-            "minLength": 1,
             "maxLength": 200,
+            "pattern": "^[^@\\s]+@[^@\\s]+$",
             "description": "Chat identifier from list-chats or read-messages, exactly as returned"
           },
           "messageIds": {

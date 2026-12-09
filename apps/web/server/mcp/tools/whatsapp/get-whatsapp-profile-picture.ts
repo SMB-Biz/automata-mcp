@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { CHAT_JID_MESSAGE, CHAT_JID_PATTERN, MAX_CHAT_JID_LENGTH } from '~~/server/utils/chat-jid'
 
 /** WhatsApp serves profile pictures at 640 px or smaller; anything far larger is not one. */
 const MAX_PICTURE_BYTES = 2 * 1024 * 1024
@@ -19,7 +20,7 @@ export default defineKindTool({
     + '`found: false` rather than an error. The account must be in the `open` state.',
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   inputSchema: {
-    jid: z.string().regex(/^[^@\s]+@(lid|s\.whatsapp\.net|g\.us)$/, 'a full chat jid').describe('Chat identifier from list-chats, exactly as returned'),
+    jid: z.string().max(MAX_CHAT_JID_LENGTH).regex(CHAT_JID_PATTERN, CHAT_JID_MESSAGE).describe('Chat identifier from list-chats, exactly as returned'),
   },
   handler: async ({ jid }) => {
     const { instance, scope } = useMcpAuth()
