@@ -10,6 +10,7 @@ import { z } from 'zod'
 export default defineKindTool({
   name: 'search-emails',
   kind: 'imap',
+  category: 'search',
   // Only `text` reaches the mail server (SEARCH BODY); headers are a local read.
   expensive: args => typeof args.text === 'string' && args.text.length > 0,
   title: 'Search emails',

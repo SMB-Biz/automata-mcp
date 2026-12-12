@@ -12,6 +12,7 @@ import { z } from 'zod'
 export default defineKindTool({
   name: 'list-telegram-chats',
   kind: 'telegram',
+  category: 'read',
   title: 'List Telegram chats',
   description:
     'List synced Telegram chats — private chats, groups, supergroups and channels — '

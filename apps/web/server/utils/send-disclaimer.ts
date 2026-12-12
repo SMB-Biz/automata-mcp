@@ -16,3 +16,23 @@ export function withSendDisclaimer(text: string, disclaimer: string | undefined)
 export function captionWithDisclaimer(caption: string | undefined, disclaimer: string | undefined): string | undefined {
   return caption?.trim() ? withSendDisclaimer(caption, disclaimer) : disclaimer || undefined
 }
+
+/**
+ * A poll question with the disclaimer on its own line. Polls have no caption,
+ * so the question carries it, and the platform's question limit then covers
+ * both: refused (400) rather than clipped, naming both lengths, since clipping
+ * would cut the question or the disclaimer and the caller can shorten either.
+ */
+export function pollQuestionWithDisclaimer(question: string, disclaimer: string | undefined, limit: number): string {
+  const full = withSendDisclaimer(question, disclaimer)
+  if ([...full].length > limit) {
+    throw createError({
+      statusCode: 400,
+      message: `The poll question is ${[...question].length} characters and this token's disclaimer `
+        + `("${disclaimer}") is appended to it, which makes ${[...full].length}; the limit is ${limit}. `
+        + 'Shorten the question.',
+    })
+  }
+  return full
+}
+

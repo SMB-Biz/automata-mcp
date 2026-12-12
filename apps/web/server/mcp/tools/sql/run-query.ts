@@ -20,6 +20,7 @@ import { z } from 'zod'
 export default defineKindTool({
   name: 'run-query',
   kind: ['postgres'],
+  category: 'read',
   group: 'sql',
   // An arbitrary query on the user's database. `explain: true` only plans it, and is
   // what the timeout hint sends the model to, so it stays on the ordinary budget.

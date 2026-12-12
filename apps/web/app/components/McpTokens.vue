@@ -144,7 +144,7 @@ const newLabel = ref('')
 const newExpiry = ref<ExpiryChoice>('90d')
 const newScope = ref<TokenScope>(openScope())
 /** Off until an admin turns it on; see TokenScopeFields. */
-const newDisclaimer = ref<string | null>(null)
+const newDisclaimer = ref<string | null>(DEFAULT_SEND_DISCLAIMER)
 const revealed = ref<string | null>(null)
 const revealedScope = ref<TokenScope>(openScope())
 /** Which token is mid-revoke, so only that row's button is disabled. */
@@ -212,7 +212,9 @@ function openCreate() {
   newLabel.value = ''
   newExpiry.value = '90d'
   newScope.value = initialScope()
-  newDisclaimer.value = null
+  // On by default for every new token (owner can turn it off): people receiving
+  // an agent's messages should be able to tell. Existing tokens keep theirs.
+  newDisclaimer.value = DEFAULT_SEND_DISCLAIMER
   newAssignee.value = user.value?.id ?? ''
   createOpen.value = true
   if (props.canManage) refreshAssignable()

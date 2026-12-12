@@ -16,6 +16,7 @@ import type { MentionDirectory } from '~~/server/utils/mentions'
 export default defineKindTool({
   name: 'search-messages',
   kind: 'whatsapp',
+  category: 'search',
   // A scan over the account's messages: the per-connection budget in mcp-rate-limit.ts.
   expensive: true,
   // No `messageDatabaseConfigured()` half any more. Both read paths need the

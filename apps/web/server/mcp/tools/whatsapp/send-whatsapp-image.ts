@@ -18,6 +18,8 @@ import { z } from 'zod'
 export default defineKindTool({
   name: 'send-whatsapp-image',
   kind: 'whatsapp',
+  category: 'send',
+  sends: true,
   title: 'Send WhatsApp image',
   expensive: true,
   description:
@@ -48,8 +50,7 @@ export default defineKindTool({
     const { instance, scope, sendDisclaimer } = useMcpAuth()
 
     // Recipient checks before the download: a refused recipient costs no fetch.
-    await assertNotBareLid(instance, number)
-    await assertNumberAllowed(instance, scope, number)
+    await assertSendRecipient(instance, scope, number)
 
     const image = await loadSendImage({ imageUrl, imageBase64 })
     const text = captionWithDisclaimer(caption, sendDisclaimer)
@@ -76,6 +77,6 @@ export default defineKindTool({
     }
     // Same receipt read-back as text sends (#239): a 200 means queued.
     watchSendAck(instance, result)
-    return sendDisclaimer ? { ...result, disclaimerAppended: sendDisclaimer } : result
+    return sendResult(result, { disclaimerAppended: sendDisclaimer })
   },
 })

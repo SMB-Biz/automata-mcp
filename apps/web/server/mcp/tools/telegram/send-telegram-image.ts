@@ -16,6 +16,8 @@ const TELEGRAM_MAX_CAPTION = 1024
 export default defineKindTool({
   name: 'send-telegram-image',
   kind: 'telegram',
+  category: 'send',
+  sends: true,
   title: 'Send Telegram image',
   expensive: true,
   description:

@@ -13,6 +13,7 @@ import { z } from 'zod'
 export default defineKindTool({
   name: 'describe-table',
   kind: ['postgres'],
+  category: 'read',
   group: 'sql',
   title: 'Describe a database table',
   description:

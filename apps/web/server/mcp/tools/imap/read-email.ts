@@ -11,6 +11,7 @@ const DEFAULT_CHARS = 20_000
 export default defineKindTool({
   name: 'read-email',
   kind: 'imap',
+  category: 'read',
   title: 'Read email',
   description:
     'Read one email: its headers, its body as plain text (HTML is converted), and its attachment '

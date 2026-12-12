@@ -22,6 +22,7 @@ const MAX_RECIPIENTS = 50
 export default defineKindTool({
   name: 'create-email-draft',
   kind: 'imap',
+  category: 'write',
   title: 'Create email draft',
   description:
     'Save a plain-text email as an unsent draft in this mailbox\'s Drafts folder, for the owner to '

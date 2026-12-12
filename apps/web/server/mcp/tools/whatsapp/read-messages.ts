@@ -29,6 +29,7 @@ import type { LidLinks } from '~~/server/utils/whatsapp-identity'
 export default defineKindTool({
   name: 'read-messages',
   kind: 'whatsapp',
+  category: 'read',
   title: 'Read WhatsApp messages',
   description:
     'Read one page of messages from one WhatsApp conversation, newest first. '

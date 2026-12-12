@@ -8,6 +8,7 @@ import { z } from 'zod'
 export default defineKindTool({
   name: 'list-tables',
   kind: ['postgres'],
+  category: 'read',
   group: 'sql',
   title: 'List database tables',
   description:

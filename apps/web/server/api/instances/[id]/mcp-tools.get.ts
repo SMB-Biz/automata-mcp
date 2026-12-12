@@ -48,6 +48,7 @@ export default defineEventHandler(async (event) => {
         readOnly: tool.annotations?.readOnlyHint === true,
         // Not covered by "All actions"; granted only when ticked by name.
         optIn: isOptInTool(tool.name!),
+        ...toolListing(tool.name!),
       }))
       .sort((a, b) => Number(b.readOnly) - Number(a.readOnly) || a.title.localeCompare(b.title)),
   }

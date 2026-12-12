@@ -13,6 +13,8 @@ const TELEGRAM_MAX_TEXT = 4096
 export default defineKindTool({
   name: 'send-telegram-message',
   kind: 'telegram',
+  category: 'send',
+  sends: true,
   title: 'Send Telegram message',
   description:
     'Send a plain-text Telegram message from the connected account, to a `chatId` from '

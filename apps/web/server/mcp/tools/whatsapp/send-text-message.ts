@@ -27,6 +27,8 @@ import { z } from 'zod'
 export default defineKindTool({
   name: 'send-text-message',
   kind: 'whatsapp',
+  category: 'send',
+  sends: true,
   title: 'Send WhatsApp message',
   description:
     'Send a plain-text WhatsApp message from the connected account. To reply in '
@@ -57,14 +59,8 @@ export default defineKindTool({
   handler: async ({ number, text }) => {
     const { instance, scope, sendDisclaimer } = useMcpAuth()
 
-    // First, so a stripped LID is refused as that rather than resolved as a
-    // phone number by the scope check. Refuses only digits known as a LID.
-    await assertNotBareLid(instance, number)
-
-    // Resolves the number through Evolution and compares exact JIDs. Fails
-    // closed — an unverifiable recipient is refused, not sent to. No-op when
-    // the token is not chat-scoped.
-    await assertNumberAllowed(instance, scope, number)
+    // LID guard, then scope, before anything leaves (send-common.ts).
+    await assertSendRecipient(instance, scope, number)
 
     const evolution = useEvolutionClient()
     let result: Record<string, unknown>
@@ -83,6 +79,6 @@ export default defineKindTool({
     // a wedged account sends keep answering 200 and stay PENDING. So it clears
     // no dead-socket evidence; the ack, read back later, decides (#239).
     watchSendAck(instance, result)
-    return sendDisclaimer ? { ...result, disclaimerAppended: sendDisclaimer } : result
+    return sendResult(result, { disclaimerAppended: sendDisclaimer })
   },
 })

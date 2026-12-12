@@ -7,6 +7,7 @@ import { z } from 'zod'
 export default defineKindTool({
   name: 'search-telegram-messages',
   kind: 'telegram',
+  category: 'search',
   // A read of the account's newest messages, then its search index: the
   // per-connection budget in mcp-rate-limit.ts.
   expensive: true,

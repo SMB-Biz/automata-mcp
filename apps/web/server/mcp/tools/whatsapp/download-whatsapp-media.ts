@@ -27,6 +27,7 @@ import { chatJidSchema } from '~~/server/utils/chat-jid'
 export default defineKindTool({
   name: 'download-whatsapp-media',
   kind: 'whatsapp',
+  category: 'media',
   title: 'Download WhatsApp media',
   description:
     'Download the file a WhatsApp message carries — a photo, video, voice note, audio file, '

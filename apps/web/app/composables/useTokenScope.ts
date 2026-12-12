@@ -1,4 +1,5 @@
 import { assertNever } from '#shared/connection'
+import type { ToolCategory } from '#shared/tool-category'
 
 export interface McpToolInfo {
   name: string
@@ -7,6 +8,12 @@ export interface McpToolInfo {
   readOnly: boolean
   /** Not covered by "All actions": granted only when ticked by name (`optIn` on the server's `defineKindTool`). */
   optIn?: boolean
+  /** Which group the setup screens list it in (`category` on `defineKindTool`). */
+  category?: ToolCategory
+  /** Delivers a message and applies the send disclaimer (`sends` on `defineKindTool`). */
+  sends?: boolean
+  /** Still callable, offered only to a token that already names it. */
+  deprecated?: boolean
 }
 
 export interface ScopedChat {
@@ -166,35 +173,32 @@ export function scopeForSubmit<T extends TokenScope>(scope: T, tools?: readonly 
 export const DEFAULT_SEND_DISCLAIMER = 'Sent using Automata'
 
 /**
- * The tools that send messages on this kind of connection, if it has any.
+ * Whether a token with this scope may send messages from the account.
  *
- * Named rather than inferred from "any write tool": the disclaimer is applied
- * inside these handlers specifically, so a future write tool is not covered by
- * it until it applies the disclaimer itself and is named here.
+ * Read from the catalogue's `sends` flag, which each send tool declares on the
+ * server, so a new send tool cannot be left out of the disclaimer field. A send
+ * tool marked opt-in is granted by name only, "All actions" or not.
+ *
+ * Without the catalogue (still loading, or failed) a messaging connection whose
+ * scope grants anything counts as able to send. Erring that way keeps the
+ * disclaimer: the other way, `disclaimerToSubmit` would drop it on save and the
+ * token would send without the line the owner set.
  */
-function sendToolsOf(kind: InstanceKind): readonly string[] {
+export function allowsSending(scope: TokenScope, kind: InstanceKind, catalogue?: readonly McpToolInfo[]): boolean {
   switch (kind) {
     case 'whatsapp':
-      return ['send-text-message', 'send-whatsapp-image']
     case 'telegram':
-      return ['send-telegram-message', 'send-telegram-image']
+      break
     case 'postgres':
     case 'imap':
-      return []
+      return false
     default:
       return assertNever(kind, 'connection kind')
   }
-}
-
-/**
- * Whether a token with this scope may send messages from the account. A send
- * tool marked opt-in in `catalogue` is granted by name only, "All actions" or not.
- */
-export function allowsSending(scope: TokenScope, kind: InstanceKind, catalogue?: readonly McpToolInfo[]): boolean {
-  const tools = sendToolsOf(kind)
-  if (tools.length === 0) return false
-  const optIn = new Set((catalogue ?? []).filter(tool => tool.optIn).map(tool => tool.name))
-  return tools.some(tool => scope.tool_names.includes(tool) || (scope.all_tools && !optIn.has(tool)))
+  if (!catalogue || catalogue.length === 0) return scope.all_tools || scope.tool_names.length > 0
+  return catalogue
+    .filter(tool => tool.sends)
+    .some(tool => scope.tool_names.includes(tool.name) || (scope.all_tools && !tool.optIn))
 }
 
 /**
