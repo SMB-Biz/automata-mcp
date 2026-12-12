@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { checkMentions, mentionsSchema } from '~~/server/utils/whatsapp-mentions'
 
 /**
  * Example WRITE tool.
@@ -40,7 +41,10 @@ export default defineKindTool({
     + 'must be in the `open` state — check with get-connection-status first. '
     + 'Messages cannot be unsent once delivered. The account owner may have set a '
     + 'disclaimer line that is appended to every message automatically; when one was, '
-    + 'the response names it in `disclaimerAppended`. Do not add a sign-off of your own.',
+    + 'the response names it in `disclaimerAppended`. Do not add a sign-off of your own. '
+    + 'To tag group members so they get WhatsApp\'s mention alert, pass their jids from '
+    + 'get-whatsapp-group-info in `mentions` and write each one\'s `mention` text (e.g. "@79972425314508") '
+    + 'in `text`; a plain "@Name" tags nobody.',
   annotations: {
     readOnlyHint: false,
     destructiveHint: false,
@@ -55,9 +59,14 @@ export default defineKindTool({
       + 'included, digits only, no "+", spaces or dashes, e.g. 5511999999999',
     ),
     text: z.string().min(1).describe('Message body'),
+    mentions: mentionsSchema,
   },
-  handler: async ({ number, text }) => {
+  handler: async ({ number, text, mentions }) => {
     const { instance, scope, sendDisclaimer } = useMcpAuth()
+
+    // Before any lookup: a mention the text can't show is the caller's to fix.
+    const checked = checkMentions(number, text, mentions)
+    if ('refused' in checked) throw createError({ statusCode: 400, message: checked.refused })
 
     // LID guard, then scope, before anything leaves (send-common.ts).
     await assertSendRecipient(instance, scope, number)
@@ -67,7 +76,11 @@ export default defineKindTool({
     try {
       result = await evolution<Record<string, unknown>>(`/message/sendText/${encodeURIComponent(instance.name)}`, {
         method: 'POST',
-        body: { number, text: withSendDisclaimer(text, sendDisclaimer) },
+        body: {
+          number,
+          text: withSendDisclaimer(text, sendDisclaimer),
+          ...(checked.mentioned.length && { mentioned: checked.mentioned }),
+        },
       })
     }
     catch (error) {
