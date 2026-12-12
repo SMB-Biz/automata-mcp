@@ -96,11 +96,14 @@ export function isOptInTool(name: string): boolean {
 const TOOL_CATEGORY = new Map<string, ToolCategory>()
 const TOOL_SENDS = new Set<string>()
 const TOOL_DEPRECATED = new Set<string>()
+/** Registered only for tokens that reach every table. See `allTablesOnly`. */
+const TOOL_ALL_TABLES = new Set<string>()
 
 export interface ToolListing {
   category?: ToolCategory
   sends: boolean
   deprecated: boolean
+  allTablesOnly: boolean
 }
 
 /** Listing metadata for `name`. Only meaningful where the tool registry has loaded. */
@@ -109,6 +112,7 @@ export function toolListing(name: string): ToolListing {
     category: TOOL_CATEGORY.get(name),
     sends: TOOL_SENDS.has(name),
     deprecated: TOOL_DEPRECATED.has(name),
+    allTablesOnly: TOOL_ALL_TABLES.has(name),
   }
 }
 
@@ -210,9 +214,16 @@ export function defineKindTool<
     sends?: true
     /** Callable, hidden from new scopes. See `TOOL_DEPRECATED`. */
     deprecated?: true
+    /**
+     * SQL kinds: registered only for a token whose table scope is "all tables".
+     * For a tool whose answer spans tables no per-table filter can be trusted
+     * to cut (query statistics). Enforced from this closure like `optIn`; the
+     * handler must check again.
+     */
+    allTablesOnly?: true
   },
 ): ToolDefinition<InputSchema, OutputSchema> {
-  const { kind, group, available, expensive, optIn, category, sends, deprecated, ...rest } = definition
+  const { kind, group, available, expensive, optIn, category, sends, deprecated, allTablesOnly, ...rest } = definition
   const kinds: readonly InstanceKind[] = Array.isArray(kind) ? kind : [kind as InstanceKind]
 
   TOOL_KINDS.set(rest.name, kinds)
@@ -221,6 +232,7 @@ export function defineKindTool<
   TOOL_CATEGORY.set(rest.name, category)
   if (sends) TOOL_SENDS.add(rest.name)
   if (deprecated) TOOL_DEPRECATED.add(rest.name)
+  if (allTablesOnly) TOOL_ALL_TABLES.add(rest.name)
 
   // A tool argument of the same name would be shadowed by the injected one and
   // then stripped before its handler ran — fail at load instead.
@@ -245,7 +257,9 @@ export function defineKindTool<
     // Kept synchronous: the toolkit evaluates `enabled` twice per request per
     // tool.
     enabled: event =>
-      kinds.some(k => isToolAllowed(event, rest.name, k, { optIn: optIn === true })) && (available?.() ?? true),
+      kinds.some(k => isToolAllowed(event, rest.name, k, { optIn: optIn === true }))
+      && (!allTablesOnly || (event.context.mcpAuth as McpAuth | undefined)?.scope.allTables === true)
+      && (available?.() ?? true),
   })
 }
 
