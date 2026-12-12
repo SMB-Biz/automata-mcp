@@ -21,6 +21,7 @@
     "test:telegram-poll": "node --test apps/web/test/telegram-poll.test.mjs",
     "test:mentions": "node --test apps/web/test/whatsapp-mentions.test.mjs",
     "test:send-file": "node --test apps/web/test/file-sniff.test.mjs",
+    "test:cursor": "node --test apps/web/test/read-cursor.test.mjs",
     "test:interactive": "node --test apps/web/test/whatsapp-interactive.test.mjs",
     "test:jid": "node --test apps/web/test/chat-jid.test.mjs",
     "test:pairing-number": "node --test apps/web/test/pairing-number.test.mjs",

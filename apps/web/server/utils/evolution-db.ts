@@ -872,6 +872,13 @@ export interface MessagePageOptions {
   since?: string
   until?: string
   includeReactions?: boolean
+  /**
+   * Only messages strictly after this one in `(messageTimestamp, key id)`
+   * order, **oldest first** (#273's cursor; `page` is then ignored). The same
+   * tiebreak as the newest-first read, so a second shared by several messages
+   * is neither repeated nor skipped.
+   */
+  after?: { ts: number, id: string }
 }
 
 /**
@@ -931,7 +938,8 @@ export async function listMessagesPage(
   // rather than from `total`, even though `total` is now exact. A count that went
   // wrong upstream must never be able to drive a caller into paging forever.
   const take = options.limit + 1
-  const skip = (options.page - 1) * options.limit
+  const after = options.after
+  const skip = after ? 0 : (options.page - 1) * options.limit
 
   let rows: MessagePageRow[]
   try {
@@ -946,15 +954,21 @@ export async function listMessagesPage(
           AND m.key->>'remoteJid' = ANY(${[...options.jids]}::text[])
           ${since === undefined ? sql`` : sql`AND m."messageTimestamp" >= ${since}`}
           ${until === undefined ? sql`` : sql`AND m."messageTimestamp" <= ${until}`}
+          ${after === undefined ? sql`` : sql`AND m."messageTimestamp" >= ${after.ts}`}
           ${options.includeReactions ? sql`` : sql`AND m.message->'reactionMessage' IS NULL`}
         ORDER BY m.key->>'id', named DESC, m."messageTimestamp" DESC, "rowId"
       )
       SELECT key, "pushName", "messageType", "messageTimestamp", message, mentioned,
              COUNT(*) OVER () AS total
       FROM deduped
+      -- After the dedupe, so the copy kept is the same one a page read keeps;
+      -- the >= above only lets the index narrow the scan.
+      ${after === undefined ? sql`` : sql`WHERE ("messageTimestamp", key->>'id') > (${after.ts}::int, ${after.id}::text)`}
       -- The tiebreaker matters: Evolution's own ordering has none, and rows
       -- sharing a timestamp then land on two pages or on neither.
-      ORDER BY "messageTimestamp" DESC, key->>'id' DESC
+      ORDER BY ${after === undefined
+        ? sql`"messageTimestamp" DESC, key->>'id' DESC`
+        : sql`"messageTimestamp" ASC, key->>'id' ASC`}
       LIMIT ${take} OFFSET ${skip}
     `)
   }

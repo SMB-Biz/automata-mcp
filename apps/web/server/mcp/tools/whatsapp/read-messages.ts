@@ -3,6 +3,7 @@ import { chatJidSchema } from '~~/server/utils/chat-jid'
 import type { ChatMessage } from '~~/server/utils/chats'
 import type { ChatExpansion } from '~~/server/utils/mcp-scope'
 import type { LidLinks } from '~~/server/utils/whatsapp-identity'
+import type { ReadCursor } from '~~/server/utils/read-cursor'
 
 /**
  * Read tool. Unlike list-chats this refuses loudly when the requested chat is out
@@ -73,7 +74,10 @@ export default defineKindTool({
     + '\'encrypted-edit\'`: the current wording of that message is unknown '
     + 'here, so report it as unknown rather than treating the earlier version '
     + 'as final. To find a message by what it says, prefer search-messages when '
-    + 'this connector offers it.',
+    + 'this connector offers it. To check for new messages later, keep the `cursor` '
+    + 'of the first page and pass it back as `after`: that returns only messages newer '
+    + 'than it, oldest first, with a fresh `cursor` (the same one when nothing is new); '
+    + 'while `hasMore` is true, call again with the new `cursor`.',
   annotations: {
     readOnlyHint: true,
     destructiveHint: false,
@@ -86,6 +90,10 @@ export default defineKindTool({
     page: z.number().int().min(1).default(1).describe('1-based page of `limit` messages, counting back from the newest. Walk this up while `hasMore` is true.'),
     since: z.string().optional().describe('Only messages at or after this date, e.g. 2024-03-01 or 2024-03-01T12:00:00Z'),
     until: z.string().optional().describe('Only messages at or before this date. Pass back the `window.until` from a previous page when paging a range.'),
+    after: z.string().max(600).optional().describe(
+      'A `cursor` from an earlier read of this chat: return only messages newer than it, oldest first. '
+      + 'Not combined with `page`, `since` or `until`.',
+    ),
     includeReactions: z.boolean().default(false).describe(
       'Include reaction messages. Each reaction is its own record — an id, an '
       + 'author, a timestamp and an emoji — so in an active group they are a '
@@ -94,8 +102,18 @@ export default defineKindTool({
       + 'reacted is the question.',
     ),
   },
-  handler: async ({ jid, limit, page, since, until, includeReactions }) => {
+  handler: async ({ jid, limit, page, since, until, after, includeReactions }) => {
     const { instance, scope } = useMcpAuth()
+
+    let cursorIn: ReadCursor | undefined
+    if (after !== undefined) {
+      if (page !== 1 || since || until) {
+        throw createError({ statusCode: 400, message: '`after` reads forward from a cursor; it takes no `page`, `since` or `until`.' })
+      }
+      const decoded = decodeCursor(after, 'whatsapp', jid)
+      if ('refused' in decoded) throw createError({ statusCode: 400, message: decoded.refused })
+      cursorIn = decoded
+    }
 
     // Asserts `jid` itself first, exactly as before; a linked partner is added
     // only when the token is scoped to it too.
@@ -120,10 +138,42 @@ export default defineKindTool({
     // `includeReactions` is passed alongside `range` rather than folded into it:
     // `range` is echoed back to the caller as `window`, and it should describe
     // the time bounds and nothing else.
-    const [{ messages, hasMore, total, protocolMessagesExcluded }, partialHistory] = await Promise.all([
-      listMessages(instance, chat.jids, { limit, page, ...range, includeReactions }),
+    const [{ messages, hasMore, newest, total, protocolMessagesExcluded }, partialHistory] = await Promise.all([
+      listMessages(instance, chat.jids, {
+        limit,
+        page,
+        ...range,
+        includeReactions,
+        ...(cursorIn && { after: { ts: cursorIn.ts, id: cursorIn.id } }),
+      }),
       recentHistoryOnly(instance),
     ])
+
+    if (cursorIn) {
+      const cursor = encodeCursor(newest ? { ...cursorIn, ...newest } : cursorIn)
+      return {
+        jid,
+        after,
+        count: messages.length,
+        // Oldest first here: more newer messages wait behind this page.
+        hasMore,
+        cursor,
+        ...(protocolMessagesExcluded > 0 && { protocolMessagesExcluded }),
+        ...(!includeReactions && { reactionsExcluded: true }),
+        note: hasMore
+          ? 'Oldest first. More new messages follow: call again with `after` set to this `cursor`.'
+          : messages.length
+            ? 'Oldest first. These are all the messages newer than `after`; keep `cursor` for the next check.'
+            : 'Nothing new since `after`; `cursor` is unchanged.',
+        messages,
+      }
+    }
+
+    // A cursor for later polls, from a read that started at the newest message:
+    // page 1 with no upper bound. An empty chat starts from the beginning.
+    const cursor = page === 1 && !range.until
+      ? encodeCursor(newest ? { kind: 'whatsapp', chat: jid, ...newest } : startCursor('whatsapp', jid))
+      : undefined
 
     const identity = linkStatus(jid, chat, links)
 
@@ -159,6 +209,7 @@ export default defineKindTool({
         totalPages: Math.max(1, Math.ceil(total / limit)),
       }),
       ...(hasMore && { nextPage: page + 1 }),
+      ...(cursor && { cursor }),
       ...(bounded && { window: range }),
       // The span these messages actually cover, which is the visible half of
       // what truncation took: with `since` set and `hasMore` true, everything

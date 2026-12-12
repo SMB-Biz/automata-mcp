@@ -648,6 +648,8 @@ export interface MessageQuery {
    * out; see `read-messages`.
    */
   includeReactions?: boolean
+  /** Only messages strictly after this one, oldest first (`listMessagesPage`'s `after`). */
+  after?: { ts: number, id: string }
 }
 
 /**
@@ -673,6 +675,12 @@ export interface MessagePage {
    * never reported as complete.
    */
   hasMore: boolean
+  /**
+   * The newest stored row this page covered, control records included (they
+   * are read and dropped every time otherwise), for the read cursor (#273).
+   * Absent when the page is empty.
+   */
+  newest?: { ts: number, id: string }
   /**
    * Distinct messages in the range, counted over the same deduplicated set the
    * page was cut from — so it counts the range asked for, not the chat, and not
@@ -719,7 +727,7 @@ export async function listMessages(
   chat: readonly [string, ...string[]],
   query: MessageQuery = {},
 ): Promise<MessagePage> {
-  const { limit = 50, page = 1, since, until, includeReactions = true } = query
+  const { limit = 50, page = 1, since, until, includeReactions = true, after } = query
 
   const { records, hasMore, total } = await listMessagesPage(instance, {
     jids: chat,
@@ -728,7 +736,13 @@ export async function listMessages(
     since,
     until,
     includeReactions,
+    after,
   })
+  // Newest first, or oldest first after a cursor.
+  const newestRow = after ? records[records.length - 1] : records[0]
+  const newest = newestRow?.key?.id && typeof newestRow.messageTimestamp === 'number'
+    ? { ts: newestRow.messageTimestamp, id: newestRow.key.id }
+    : undefined
 
   // What is in the payload at all, which the SQL cannot ask: see
   // `classifyContent`. The reaction filter has no second layer here — the query
@@ -790,6 +804,7 @@ export async function listMessages(
     // the conversation. Deliberately not computed from `total` either, exact
     // though that now is; see `MessagePage`.
     hasMore,
+    ...(newest && { newest }),
     total,
     protocolMessagesExcluded,
   }
