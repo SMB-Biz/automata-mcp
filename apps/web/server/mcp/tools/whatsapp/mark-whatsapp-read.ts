@@ -10,6 +10,7 @@ import { CHAT_JID_MESSAGE, CHAT_JID_PATTERN, MAX_CHAT_JID_LENGTH } from '~~/serv
 export default defineKindTool({
   name: 'mark-whatsapp-read',
   kind: 'whatsapp',
+  category: 'send',
   title: 'Mark WhatsApp messages read',
   optIn: true,
   description:

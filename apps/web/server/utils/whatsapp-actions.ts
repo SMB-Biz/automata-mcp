@@ -2,14 +2,14 @@ import type { MessageKey } from './evolution-db'
 
 /**
  * One Evolution send from a WhatsApp write tool, with the checks every send
- * runs, in `send-text-message`'s order: the LID guard first, then scope, then
- * the send. Evolution's refusal is relayed with its reason, and a 200 is only
+ * runs (`assertSendRecipient`: LID guard, then scope), then the send. Answers
+ * with Evolution's raw body for `watchSendAck`; tools hand callers
+ * `sendResult(...)` instead. Evolution's refusal is relayed with its reason, and a 200 is only
  * "queued", so the receipt is read back later (#239).
  */
 export async function sendWhatsApp(route: string, number: string, body: Record<string, unknown>): Promise<Record<string, unknown>> {
   const { instance, scope } = useMcpAuth()
-  await assertNotBareLid(instance, number)
-  await assertNumberAllowed(instance, scope, number)
+  await assertSendRecipient(instance, scope, number)
   let result: Record<string, unknown>
   try {
     result = await useEvolutionClient()<Record<string, unknown>>(`${route}/${encodeURIComponent(instance.name)}`, {

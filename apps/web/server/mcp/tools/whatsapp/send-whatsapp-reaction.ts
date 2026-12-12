@@ -16,10 +16,14 @@ function isSingleEmoji(value: string): boolean {
  * Write tool: react to one stored message. The message is looked up inside the
  * requested chat only (`storedMessageKey`), and its stored key, including
  * `participant` in a group, is what Evolution reacts to.
+ *
+ * Not `sends`: a reaction is one emoji with nowhere to put the disclaimer, so it
+ * is exempt by decision. Based on #380 by Kush Patel.
  */
 export default defineKindTool({
   name: 'send-whatsapp-reaction',
   kind: 'whatsapp',
+  category: 'send',
   title: 'React to WhatsApp message',
   description:
     'React to a WhatsApp message with an emoji, as the connected account. Pass the chat `jid` and the '
@@ -34,9 +38,10 @@ export default defineKindTool({
   },
   handler: async ({ jid, messageId, emoji }) => {
     const key = await storedMessageKey(jid, messageId)
-    return sendWhatsApp('/message/sendReaction', key.remoteJid, {
+    const result = await sendWhatsApp('/message/sendReaction', key.remoteJid, {
       key: { id: key.id, remoteJid: key.remoteJid, fromMe: Boolean(key.fromMe), ...(key.participant && { participant: key.participant }) },
       reaction: emoji,
     })
+    return sendResult(result)
   },
 })

@@ -14,12 +14,15 @@ import {
  * gain polls. Recipient handling is `send-telegram-message`'s — a `username`
  * is resolved through the bridge before the scope check, failing closed.
  *
- * No send disclaimer: a poll has no caption to append one to, and putting it
- * in the question would spend the question's 300 characters on it.
+ * The send disclaimer is appended to the question (decided: every send carries
+ * it unless the owner turned it off), so it spends part of the 300 characters.
+ * Based on #390 by Nahom Hailu Estif.
  */
 export default defineKindTool({
   name: 'send-telegram-poll',
   kind: 'telegram',
+  category: 'send',
+  sends: true,
   title: 'Send Telegram poll',
   description:
     'Send a native Telegram poll from the connected account, addressed like '
@@ -28,7 +31,9 @@ export default defineKindTool({
     + 'correct answer once someone answers, and shows `explanation` on a wrong answer; a regular '
     + 'poll has no correct answer. The question is at most 300 characters and there are 2–12 '
     + 'options of at most 100 characters each, sent exactly as written. The account must be in '
-    + 'the `open` state; check with get-telegram-status first. Polls cannot be unsent from here.',
+    + 'the `open` state; check with get-telegram-status first. Polls cannot be unsent from here. The account '
+    + 'owner may have set a disclaimer line that is appended to the question automatically and counts toward its '
+    + '300 characters; when one was, the response names it in `disclaimerAppended`.',
   annotations: {
     readOnlyHint: false,
     destructiveHint: false,
@@ -57,13 +62,16 @@ export default defineKindTool({
       .describe('Regular polls only: whether a voter may pick several options'),
   },
   handler: async ({ chatId, username, question, options, type, correctOptionIndex, explanation, isAnonymous, allowsMultipleAnswers }) => {
-    const { scope } = useMcpAuth()
+    const { scope, sendDisclaimer } = useMcpAuth()
 
     if (Boolean(chatId) === Boolean(username)) {
       throw createError({ statusCode: 400, message: 'Pass exactly one of `chatId` or `username`.' })
     }
 
-    const poll = { question, options, type, correctOptionIndex, explanation, isAnonymous, allowsMultipleAnswers }
+    // The disclaimer rides on the question, the poll's only free text, and
+    // counts against Telegram's 300 characters (refused, not clipped).
+    const fullQuestion = pollQuestionWithDisclaimer(question, sendDisclaimer, TELEGRAM_POLL_MAX_QUESTION)
+    const poll = { question: fullQuestion, options, type, correctOptionIndex, explanation, isAnonymous, allowsMultipleAnswers }
     const invalid = telegramPollError(poll)
     if (invalid) throw createError({ statusCode: 400, message: invalid })
 
@@ -71,7 +79,8 @@ export default defineKindTool({
     const target = await resolveTelegramSendTarget(bridge, scope, { chatId, username }, 'poll')
 
     try {
-      return await bridge.sendPoll(target, poll)
+      const sent = await bridge.sendPoll(target, poll)
+      return sendDisclaimer ? { ...sent, disclaimerAppended: sendDisclaimer } : sent
     }
     catch (error) {
       // An older bridge has no poll route: say so, rather than "Not found".

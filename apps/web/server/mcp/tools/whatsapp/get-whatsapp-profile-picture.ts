@@ -13,6 +13,7 @@ const MAX_PICTURE_BYTES = 2 * 1024 * 1024
 export default defineKindTool({
   name: 'get-whatsapp-profile-picture',
   kind: 'whatsapp',
+  category: 'read',
   title: 'Get WhatsApp profile picture',
   description:
     'Return the current profile picture of a person or group as an image. Pass a chat `jid` exactly as '
