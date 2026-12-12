@@ -258,8 +258,9 @@ keeps them, because the likeliest next step is linking the same account again.
 that carries something. `download-telegram-media` fetches the file by `chatId`
 and message `id`, through the bridge's `GET /sessions/:id/media`.
 
-- **Opt-in per token**, like WhatsApp's `download-whatsapp-media`: never included in "All
-  actions"; tick it under *Opt-in actions* in the token's scope.
+- **Opt-in per token**, like WhatsApp's `download-whatsapp-media`: never included in
+  *Everything* or ticked by a preset; tick it in the *Files and media* group of
+  the token's actions.
 - **Scope first.** The app refuses a chat outside the token's scope, then the
   bridge fetches the message through that chat and refuses one that belongs to
   another — private chats and basic groups share one message-id counter per
@@ -284,6 +285,10 @@ and message `id`, through the bridge's `GET /sessions/:id/media`.
   disconnects that account's Telegram client, which ends the request, and
   reconnects the account; the place then comes back. A request still pending
   after that keeps its place and is logged as an error (restart the bridge).
+- **Photos download at the largest size Telegram holds**, chosen by the bridge
+  from the photo's sizes (embedded thumbnails skipped). A file reference that
+  expired between reading and downloading is refreshed once by re-fetching the
+  message, before any byte is sent.
 - **Not downloadable:** self-destructing media, and anything while the account
   is not online (`get-telegram-status`).
 - **A link download must finish within 120 seconds** (the bridge's deadline;
@@ -292,6 +297,21 @@ and message `id`, through the bridge's `GET /sessions/:id/media`.
   broken download, never a short one.
 - **Needs a bridge from this release or later.** An older bridge has no media
   route; the tool then says the bridge is too old (503) rather than "not found".
+
+## Sending files
+
+`send-telegram-media` sends 1–5 photos or documents to one chat, in the order
+given, addressed like `send-telegram-message`; a caption (≤ 1024 characters)
+goes under the first. Files come from `fileUrl`, `fileBase64` or an `uploadId`
+from `create-upload-link`, with the same types, limits and checks as
+WhatsApp's `send-whatsapp-media` ([whatsapp.md](whatsapp.md#sending-files)):
+the app downloads a URL itself and hands the bridge bytes only. JPEG and PNG go
+as photos through `POST /sessions/:id/send-photo`, everything else as a
+document through `POST /sessions/:id/send-document` (≤ 16 MiB, its own body
+cap, file name kept). Documents need a bridge from this release or later; an
+older bridge's missing route answers 503 "bridge too old", and files already
+sent in that call are listed as `partial`. `send-telegram-image` still works for
+tokens that name it.
 
 ## One bridge process at a time
 

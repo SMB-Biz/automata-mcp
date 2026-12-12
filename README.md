@@ -179,16 +179,18 @@ More: [email connection docs](https://www.getautomata.app/docs/connections/email
 
 ## MCP tools
 
-Automata has 32 MCP tools; a connection only exposes the tools for its kind. Full reference: <https://www.getautomata.app/docs/reference/mcp-tools>.
+Automata has 40 MCP tools; a connection only exposes the tools for its kind. Full reference: <https://www.getautomata.app/docs/reference/mcp-tools>.
 
 | Connector | Tool | What it does |
 |---|---|---|
 | WhatsApp | `get-connection-status` | Whether the account is paired and connected |
 | | `list-chats` | Chats in scope, most recently active first |
-| | `read-messages` | One chat's messages, newest first, paged, with optional date range |
+| | `read-messages` | One chat's messages, newest first, paged, with optional date range; a `cursor` to fetch only newer ones later |
 | | `search-messages` | Messages containing every word of a query |
-| | `send-text-message` | Send a text message (**write**) |
-| | `send-whatsapp-image` | Send a JPEG or PNG image with an optional caption (**write**) |
+| | `send-text-message` | Send a text message, with @mentions in groups (**write**) |
+| | `send-whatsapp-media` | Send up to 5 photos or documents (PDF, Office, text) with a caption (**write**) |
+| | `forward-whatsapp-message` | Forward a stored message, media included, to another chat (**write**) |
+| | `send-whatsapp-image` | Send one JPEG or PNG; kept for existing connectors, replaced by `send-whatsapp-media` (**write**) |
 | | `download-whatsapp-media` | The photo, video, voice note or file a message carries (opt-in) |
 | | `get-whatsapp-group-info` | A group's subject, description, settings, members and admins |
 | | `get-whatsapp-profile-picture` | A person's or group's current profile picture |
@@ -198,12 +200,14 @@ Automata has 32 MCP tools; a connection only exposes the tools for its kind. Ful
 | | `mark-whatsapp-read` | Mark received messages as read (**write**, opt-in) |
 | Telegram | `get-telegram-status` | Whether the account is linked and online, and sync progress |
 | | `list-telegram-chats` | Synced chats in scope: private chats, groups, supergroups, channels |
-| | `read-telegram-messages` | One chat's messages, newest first, paged |
+| | `read-telegram-messages` | One chat's messages, newest first, paged; a `cursor` to fetch only newer ones later |
 | | `search-telegram-messages` | Messages and captions containing every word of a query |
 | | `send-telegram-message` | Send plain text to a chat, @username or phone number (**write**) |
-| | `send-telegram-image` | Send a JPEG or PNG photo with an optional caption (**write**) |
+| | `send-telegram-media` | Send up to 5 photos or documents (PDF, Office, text) with a caption (**write**) |
+| | `send-telegram-image` | Send one JPEG or PNG; kept for existing connectors, replaced by `send-telegram-media` (**write**) |
 | | `send-telegram-poll` | Send a poll, or a quiz that reveals the correct answer after voting (**write**) |
 | | `download-telegram-media` | The photo, video, voice message or file a message carries (opt-in) |
+| WhatsApp, Telegram | `create-upload-link` | A one-time link to upload a file from your device, for the media sends |
 | Email | `get-mailbox-status` | Which mailbox, whether sync works, when it last ran |
 | | `list-mail-folders` | Folders in scope with synced and unread counts |
 | | `list-emails` | Email headers, newest first, with filters |
@@ -216,6 +220,9 @@ Automata has 32 MCP tools; a connection only exposes the tools for its kind. Ful
 | | `describe-table` | Columns, keys, constraints, indexes and comments |
 | | `run-query` | One read-only query, paged; `explain: true` returns the plan instead |
 | | `run-statement` | One `INSERT` / `UPDATE` / `DELETE` / `MERGE`, rolled back if it exceeds a row cap (**write**) |
+| | `analyze-db-health` | Invalid, duplicate and unused indexes, wraparound, sequences near their limit, cache hit rate |
+| | `get-top-queries` | The costliest statements from `pg_stat_statements` (tokens with all tables only) |
+| | `explain-analyze` | Run a read query and return its plan with real timings (opt-in) |
 
 ## FAQ
 

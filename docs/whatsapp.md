@@ -795,9 +795,9 @@ ports](deploy-railway.md#pin-the-ports)).
 `fileSize`. These keys are additive: a message without a file carries none of
 them. `download-whatsapp-media` fetches the file by the chat's `jid` and the message `id`.
 
-- **Opt-in per token.** Not included in "All actions", so no existing token gains
-  it on an upgrade: tick it under *Opt-in actions* in the token's scope, in
-  either mode. Chat scope applies as for every read — the chat is checked, then
+- **Opt-in per token.** Not included in *Everything* or ticked by a preset, so
+  no existing token gains it on an upgrade: tick it in the *Files and media*
+  group of the token's actions. Chat scope applies as for every read — the chat is checked, then
   the message is looked up **inside** that chat.
 - **Never stored.** Each call downloads the file through Evolution's
   `/chat/getBase64FromMediaMessage` and hands it straight back; nothing is
@@ -861,6 +861,36 @@ them. `download-whatsapp-media` fetches the file by the chat's `jid` and the mes
   and old media WhatsApp no longer holds — Evolution asks the phone to re-upload
   expired media, which works only while the phone is online and still has it.
   In testing, most media more than a couple of weeks old had expired.
+
+## Sending files
+
+`send-whatsapp-media` sends 1–5 photos or documents to one chat, in the order
+given, with an optional caption (and `mentions`) under the first;
+`forward-whatsapp-message` relays a stored message, media included.
+`send-whatsapp-image` still works for tokens that name it, and is no longer
+offered for new ones.
+
+- **Three ways in, per file:** `fileUrl` (a public link), `fileBase64`, or
+  `uploadId` from `create-upload-link`. The upload link is for a file on the
+  user's own device: the user opens it in a browser and picks the file, or the
+  client POSTs the bytes. It lasts 15 minutes, takes one file, and the upload is
+  sent once (`app.send_uploads`, pruned every 10 minutes); the link is a
+  credential, redacted from logs like `/mcp/<token>`.
+- **The app fetches, never Evolution.** A `fileUrl` is downloaded by the app —
+  pinned to the address the host guard approved, every redirect re-checked —
+  and Evolution receives base64 only. Evolution's own URL fetch would reach
+  this deployment's private network.
+- **Type from the file's bytes**, never the name or `content-type`: JPEG and
+  PNG go as photos (≤ 5 MB); PDF, Word, Excel, PowerPoint and plain
+  text/CSV/Markdown as documents (≤ 16 MB); anything else is refused. 32 MB per
+  call. Every file is loaded and checked before the first is sent.
+- **Partial sends are reported, not retried.** Files go out ~1.5 s apart; if a
+  later one fails, the result lists what was sent (`partial`) so the model does
+  not resend it.
+- **Disclaimer.** A token's send disclaimer is added under the caption (alone
+  when there is none), to a forwarded text or caption, and to a poll's question.
+  Reactions carry none.
+- Each call is a **costly** one (the per-connection 30-a-minute budget).
 
 ## Chats addressed by LID (`…@lid`)
 
