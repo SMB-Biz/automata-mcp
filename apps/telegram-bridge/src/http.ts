@@ -23,9 +23,17 @@ import type { CountsMode, SessionManager } from './sessions.ts'
 
 const MAX_BODY_BYTES = 16 * 1024
 
-/** The app's image cap (5 MiB, `MAX_SEND_IMAGE_BYTES`) as base64, plus the caption and JSON around it. */
+/** The app's photo cap (5 MiB, `MAX_SEND_PHOTO_BYTES`) as base64, plus the caption and JSON around it. */
 const MAX_PHOTO_IMAGE_BYTES = 5 * 1024 * 1024
 const MAX_PHOTO_BODY_BYTES = Math.ceil(MAX_PHOTO_IMAGE_BYTES / 3) * 4 + 64 * 1024
+
+/**
+ * The app's document cap (16 MiB, `MAX_SEND_FILE_BYTES` in send-file.ts —
+ * change both) as base64, plus the caption, name and JSON around it. Read only
+ * after the session key checked out, like every body.
+ */
+const MAX_DOCUMENT_BYTES = 16 * 1024 * 1024
+const MAX_DOCUMENT_BODY_BYTES = Math.ceil(MAX_DOCUMENT_BYTES / 3) * 4 + 64 * 1024
 
 type Access = 'public' | 'admin' | 'session'
 
@@ -124,6 +132,27 @@ const sendPhotoBody = z.object({
   // Only what the app sends after checking the bytes: both go as a photo.
   mimeType: z.enum(['image/jpeg', 'image/png']),
   image: z.string().min(1).max(Math.ceil(MAX_PHOTO_IMAGE_BYTES / 3) * 4).regex(/^[A-Za-z0-9+/]*={0,2}$/, 'base64'),
+})
+
+const sendDocumentBody = z.object({
+  chatId: z.string().regex(/^-?\d{1,20}$/, 'a chat id as a string of digits'),
+  caption: z.string().max(1024).default(''),
+  // Cleaned by the app (send-file.ts `sendFileName`); checked again here
+  // because it becomes the name recipients see: no path, no control chars.
+  fileName: z.string().min(3).max(120).regex(/^[^\\/\u0000-\u001f\u007f]+\.[a-z0-9]{2,5}$/, 'a file name with an extension'),
+  // Only the document types the app's sniffer admits. Not passed to teleproto
+  // (which takes the type from the name); refusing others keeps the route to
+  // what the app checked.
+  mimeType: z.enum([
+    'application/pdf',
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    'text/plain',
+    'text/csv',
+    'text/markdown',
+  ]),
+  file: z.string().min(1).max(Math.ceil(MAX_DOCUMENT_BYTES / 3) * 4).regex(/^[A-Za-z0-9+/]*={0,2}$/, 'base64'),
 })
 
 /**
@@ -235,6 +264,16 @@ export function createBridgeServer(manager: SessionManager, config: BridgeConfig
         const bytes = Buffer.from(image, 'base64')
         if (bytes.length === 0 || bytes.length > MAX_PHOTO_IMAGE_BYTES) throw new HttpError(400, 'image: empty or too large')
         return { status: 200, body: await manager.sendPhoto(id, chatId, bytes, mimeType, caption) }
+      },
+    },
+    {
+      label: 'POST /sessions/:id/send-document', method: 'POST', pattern: /^\/sessions\/([^/]+)\/send-document$/, access: 'session', needsTelegram: true,
+      maxBody: MAX_DOCUMENT_BODY_BYTES,
+      handle: async ({ id, body }) => {
+        const { chatId, caption, fileName, file } = parse(sendDocumentBody, body)
+        const bytes = Buffer.from(file, 'base64')
+        if (bytes.length === 0 || bytes.length > MAX_DOCUMENT_BYTES) throw new HttpError(400, 'file: empty or too large')
+        return { status: 200, body: await manager.sendDocument(id, chatId, bytes, fileName, caption) }
       },
     },
     {

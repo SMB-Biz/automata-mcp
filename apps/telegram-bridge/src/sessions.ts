@@ -681,6 +681,30 @@ export class SessionManager {
   }
 
   /**
+   * One file sent as a document (PDF, Office, plain text): `forceDocument`, so
+   * teleproto never turns it into a photo or sticker whatever its name. The
+   * bytes and name were checked by the app; the name is what recipients see,
+   * and teleproto derives the MIME type from its extension (sendFile takes no
+   * type), which the app forced to match the bytes. The caption is never
+   * parsed for formatting.
+   */
+  async sendDocument(
+    id: string,
+    chatId: string,
+    file: Buffer,
+    fileName: string,
+    caption: string,
+  ): Promise<{ chatId: string, messageId: number, date: string }> {
+    return this.sendTo(id, chatId, (client, peer) => client.sendFile(peer, {
+      file: new teleproto.uploads.CustomFile(fileName, file.length, '', file),
+      caption,
+      parseMode: false,
+      forceDocument: true,
+      attributes: [new Api.DocumentAttributeFilename({ fileName })],
+    }))
+  }
+
+  /**
    * One native poll. A quiz carries its correct answer in
    * `InputMediaPoll.correctAnswers` (0-based indexes), which is what makes
    * Telegram reveal it once a voter answers; `solution` is the explanation

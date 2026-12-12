@@ -1,7 +1,7 @@
 import type { AppInstance } from './app-db'
 import type { McpAuth } from './mcp-auth'
 import { assertChatAllowed, type McpScope } from './mcp-scope'
-import type { SendImage } from './send-image'
+import type { SendFile } from './send-file'
 import type { TelegramPollInput } from './telegram-poll'
 import { findTelegramBridge, newSessionTelegramBridge, parseTelegramBridges, type DeploymentTelegramBridge } from './telegram-bridges'
 import { assertNever, type ConnectionState } from '#shared/connection'
@@ -301,12 +301,19 @@ export function createTelegramBridge(creds: TelegramCredentials) {
       body: { chatId, ...poll },
     }),
     // One photo as base64 in JSON, like every other bridge route; the bridge
-    // caps this route's body to fit `MAX_SEND_IMAGE_BYTES`. Longer deadline:
+    // caps this route's body to fit `MAX_SEND_PHOTO_BYTES`. Longer deadline:
     // the bridge answers only once Telegram has the upload.
-    sendPhoto: (chatId: string, image: SendImage, caption: string) => client<BridgeSent>(`${session}/send-photo`, {
+    sendPhoto: (chatId: string, image: SendFile, caption: string) => client<BridgeSent>(`${session}/send-photo`, {
       method: 'POST',
       body: { chatId, caption, mimeType: image.mimeType, image: image.bytes.toString('base64') },
       timeout: 90_000,
+    }),
+    // One document (PDF, Office, text), same shape; the bridge caps the body
+    // to fit `MAX_SEND_FILE_BYTES`. Older bridge = router 404 (no `code`).
+    sendDocument: (chatId: string, file: SendFile, caption: string) => client<BridgeSent>(`${session}/send-document`, {
+      method: 'POST',
+      body: { chatId, caption, fileName: file.fileName, mimeType: file.mimeType, file: file.bytes.toString('base64') },
+      timeout: 120_000,
     }),
     // The file as a byte stream, never read here: callers pipe it or read it
     // capped (telegram-media.ts). Metadata comes in the bridge's x-media-* headers.
@@ -431,7 +438,7 @@ export async function resolveTelegramSendTarget(
   bridge: TelegramBridge,
   scope: McpScope,
   recipient: { chatId?: string, username?: string },
-  what: 'message' | 'image' | 'poll',
+  what: 'message' | 'image' | 'file' | 'poll',
 ): Promise<string> {
   let target: string
   if (recipient.chatId) {
