@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { CHAT_JID_MESSAGE, CHAT_JID_PATTERN, MAX_CHAT_JID_LENGTH } from '~~/server/utils/chat-jid'
+import { chatJidSchema } from '~~/server/utils/chat-jid'
 
 /**
  * Write tool: send read receipts for received messages. The ids are looked up
@@ -19,7 +19,7 @@ export default defineKindTool({
     + 'are skipped. Only call this when the user asks. The account must be in the `open` state.',
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   inputSchema: {
-    jid: z.string().max(MAX_CHAT_JID_LENGTH).regex(CHAT_JID_PATTERN, CHAT_JID_MESSAGE).describe('Chat identifier from list-chats or read-messages, exactly as returned'),
+    jid: chatJidSchema.describe('Chat identifier from list-chats or read-messages, exactly as returned'),
     messageIds: z.array(z.string().min(1).max(200).regex(/^[A-Za-z0-9_-]+$/, 'a WhatsApp message id')).min(1).max(50),
   },
   handler: async ({ jid, messageIds }) => {

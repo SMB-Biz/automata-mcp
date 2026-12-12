@@ -120,7 +120,9 @@ export default defineKindTool({
         author: authorName({ fromMe: hit.fromMe, ...hit.sender }, directory),
         ...(!hit.fromMe && hit.sender.id && { authorId: hit.sender.id }),
         timestamp: hit.timestamp,
-        type: hit.type,
+        // Through read-messages' classifier, so an edit reads as what it edits
+        // to in both tools, never as `protocolMessage` here (#282).
+        type: messageTypeOf(hit.wrapped, hit.type),
         text: applyMentions(hit.text, hit.mentioned, directory) ?? hit.text,
         ...(hit.editOf && { editOf: hit.editOf }),
         chatName: names.get(hit.jid),

@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { CHAT_JID_MESSAGE, CHAT_JID_PATTERN, MAX_CHAT_JID_LENGTH } from '~~/server/utils/chat-jid'
+import { chatJidSchema } from '~~/server/utils/chat-jid'
 
 const graphemes = new Intl.Segmenter('en', { granularity: 'grapheme' })
 
@@ -31,7 +31,7 @@ export default defineKindTool({
     + 'account\'s reaction. The account must be in the `open` state. Everyone in the chat sees the reaction.',
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   inputSchema: {
-    jid: z.string().max(MAX_CHAT_JID_LENGTH).regex(CHAT_JID_PATTERN, CHAT_JID_MESSAGE).describe('Chat identifier from list-chats or read-messages, exactly as returned'),
+    jid: chatJidSchema.describe('Chat identifier from list-chats or read-messages, exactly as returned'),
     messageId: z.string().min(1).max(200).regex(/^[A-Za-z0-9_-]+$/, 'a WhatsApp message id').describe('The message `id` from read-messages'),
     emoji: z.string().max(64).refine(value => value === '' || isSingleEmoji(value), 'one emoji, or an empty string to remove the reaction')
       .describe('One emoji, or an empty string to remove the reaction'),

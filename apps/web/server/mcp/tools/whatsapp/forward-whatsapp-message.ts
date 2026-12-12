@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { CHAT_JID_MESSAGE, CHAT_JID_PATTERN, MAX_CHAT_JID_LENGTH } from '~~/server/utils/chat-jid'
+import { chatJidSchema } from '~~/server/utils/chat-jid'
 
 /**
  * Forward one stored WhatsApp message to another chat, its media included.
@@ -80,7 +80,7 @@ export default defineKindTool({
   // media sends.
   expensive: true,
   inputSchema: {
-    sourceJid: z.string().max(MAX_CHAT_JID_LENGTH).regex(CHAT_JID_PATTERN, CHAT_JID_MESSAGE).describe(
+    sourceJid: chatJidSchema.describe(
       'The chat the message lives in, exactly as list-chats or read-messages return it (e.g. 79972425314508@lid or 5511999999999@s.whatsapp.net)',
     ),
     messageId: z.string().min(1).max(200).regex(/^[A-Za-z0-9_-]+$/, 'a WhatsApp message id').describe(

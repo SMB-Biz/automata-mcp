@@ -1,3 +1,4 @@
+import { assertNever } from '#shared/connection'
 import type { AppInstance } from './app-db'
 import type { EvolutionClient } from './evolution'
 import type { MentionDirectory } from './mentions'
@@ -310,7 +311,7 @@ async function walkFindChats(instance: AppInstance, window: { limit: number, off
         lastMessageAt: isoFromEpochSeconds(row.lastMessage?.messageTimestamp),
         // Unwrapped for the same reason the read path is: an album item or an
         // edited caption previews as blank otherwise.
-        lastMessagePreview: previewOf(classifyContent(row.lastMessage?.message).payload),
+        lastMessagePreview: chatPreviewOf(row.lastMessage?.message),
       })
     }
 
@@ -458,7 +459,7 @@ async function withPreviews(instance: AppInstance, chats: ListedChat[]): Promise
     const payload = payloads.get(lastRowId)
     return payload === undefined
       ? chat
-      : { ...chat, lastMessagePreview: previewOf(classifyContent(payload).payload) }
+      : { ...chat, lastMessagePreview: chatPreviewOf(payload) }
   })
 }
 
@@ -1262,6 +1263,15 @@ interface NormalizedMessage {
  * So `total` counts rows this function then discards, and the count is reported
  * rather than subtracted — see `MessagePage`.
  */
+/**
+ * A row's `type` as read-messages reports it: the stored type, or, for a
+ * wrapped row (an edit, an album item), the type of what it wraps. Search
+ * calls this so the same message never carries two types (#282).
+ */
+export function messageTypeOf(message: unknown, messageType?: string): string | undefined {
+  return classifyContent(message, messageType).type ?? undefined
+}
+
 function classifyContent(message: unknown, messageType?: string): NormalizedMessage {
   let payload = asRecord(message)
 
@@ -1514,6 +1524,22 @@ function isoFromEpochSeconds(value: number | string | undefined | null): string 
  * WhatsApp message payloads are a union of a few dozen shapes. Pull out the text
  * ones and describe the rest rather than dumping raw protobuf JSON at the model.
  */
+/**
+ * A chat listing's last-message preview. An encrypted edit (or other
+ * encrypted content) has nothing readable, and a blank preview reads as a
+ * broken or empty message (#277): it gets a marker instead. Never the
+ * pre-edit text — that is not what the message says now.
+ */
+function chatPreviewOf(message: unknown): string | undefined {
+  const content = classifyContent(message)
+  switch (content.unreadable) {
+    case 'encrypted-edit': return '[edited message]'
+    case 'encrypted-content': return '[encrypted message]'
+    case undefined: return previewOf(content.payload)
+    default: return assertNever(content.unreadable)
+  }
+}
+
 function previewOf(message: unknown): string | undefined {
   if (!message || typeof message !== 'object') return undefined
   const m = message as Record<string, any>

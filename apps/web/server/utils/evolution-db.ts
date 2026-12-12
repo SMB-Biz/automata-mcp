@@ -730,6 +730,8 @@ export interface MessageSearchHit {
    * still carrying its old text. Prefer this one when the two disagree.
    */
   editOf?: string
+  /** The payload of a wrapped row (see `MessageRow.wrapped`); never returned to callers as is. */
+  wrapped?: unknown
 }
 
 export async function searchMessages(
@@ -792,6 +794,10 @@ export async function searchMessages(
                  m.message->'protocolMessage'->'key'->>'id',
                  m.message->'associatedChildMessage'->'message'->'protocolMessage'->'key'->>'id'
                ) AS "editOf",
+               -- Same top-level wrappers chats.ts unwraps (WRAPPER_KEYS plus
+               -- protocolMessage): only those rows need the payload (#282).
+               CASE WHEN m.message ?| ARRAY['protocolMessage', 'associatedChildMessage', 'editedMessage', 'documentWithCaptionMessage']
+                    THEN m.message END AS wrapped,
                ${bestNamed(sql)} AS named, m.id AS "rowId"
         FROM "Message" m
         WHERE m."instanceId" = ${instanceId}
@@ -815,7 +821,7 @@ export async function searchMessages(
                OR m.message->'protocolMessage'->'editedMessage' IS NOT NULL)
         ORDER BY m.key->>'id', named DESC, m."messageTimestamp" DESC, "rowId"
       )
-      SELECT key, "pushName", "messageType", "messageTimestamp", body, mentioned, "editOf"
+      SELECT key, "pushName", "messageType", "messageTimestamp", body, mentioned, "editOf", wrapped
       FROM matched
       ORDER BY "messageTimestamp" DESC, key->>'id' DESC
       LIMIT ${take}
@@ -840,6 +846,7 @@ export async function searchMessages(
       text: row.body,
       mentioned: mentionedJidsOf(row.mentioned),
       ...(row.editOf && { editOf: row.editOf }),
+      ...(row.wrapped != null && { wrapped: row.wrapped }),
     })),
     truncated,
   }
@@ -1995,6 +2002,14 @@ interface MessageRow {
   mentioned: string[] | null
   /** `protocolMessage.key.id`, or null where the row is not an edit. */
   editOf: string | null
+  /**
+   * The whole payload, for a **wrapped** row only (an edit's `protocolMessage`,
+   * `associatedChildMessage`, …), else null: its `messageType` names the
+   * wrapper, so the caller recomputes the type through the classifier
+   * read-messages uses (#282). Ordinary rows don't carry it — their stored
+   * type is Evolution's own answer, and the payload would only cost transfer.
+   */
+  wrapped?: unknown
 }
 
 /**
