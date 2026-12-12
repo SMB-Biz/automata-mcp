@@ -20,9 +20,9 @@ import { chatJidSchema } from '~~/server/utils/chat-jid'
  * thing by hand today.
  *
  * **The media path is the connector's own download path, not a second media
- * implementation.** `findWhatsappMedia` and `downloadWhatsappMedia`
- * (whatsapp-media.ts) are the same functions `download-whatsapp-media` and
- * the signed-URL route use. The source chat is scope-checked like a read
+ * implementation.** `findScopedMessage`, `mediaTargetOf` and
+ * `downloadWhatsappMedia` (whatsapp-media.ts) are what `download-whatsapp-media`
+ * and the signed-URL route run; the message is looked up once for either path. The source chat is scope-checked like a read
  * (`expandChat`), the message is resolved inside the token's chats only,
  * and the node is refused when it is view-once or points anywhere but
  * WhatsApp's own media servers; the bytes come back through Evolution's
@@ -62,8 +62,8 @@ export default defineKindTool({
     + 'tools return them. Both chats must be in this token\'s allowed list: the source '
     + 'is checked like a read, the target like a send. The message is re-sent from the '
     + 'connected account — WhatsApp has no server-side forward, so it arrives as a new '
-    + 'message from that account, content unchanged: a caption is forwarded verbatim and '
-    + 'the token\'s send disclaimer is not appended to it. The account must be in the '
+    + 'message from that account: text and caption forwarded verbatim, with the token\'s '
+    + 'send disclaimer appended like every send. The account must be in the '
     + '`open` state — check with get-connection-status first. A @-mention inside the '
     + 'forwarded text travels as plain text, not as a live mention, and a sticker '
     + 'arrives as an image. View-once media is not forwardable; old media may have '
@@ -102,47 +102,28 @@ export default defineKindTool({
     await assertSendRecipient(instance, scope, targetJid)
 
     // ---- Source: the read scope of read-messages, unchanged. ----
-    // Throws 403 when the source chat is not in this token's allowed list;
-    // findMessageInChats resolves the id inside those chats only — a token
-    // cannot forward what it cannot read.
-    const links = await lidLinks(instance)
-    const chat = expandChat(scope, links, sourceJid)
-    const row = await findMessageInChats(instance, chat.jids, messageId)
-    if (!row) {
-      throw createError({
-        statusCode: 404,
-        message: `No message with id "${messageId}" in this chat. Pass a message id exactly as read-messages returned it, with the same jid.`,
-      })
-    }
+    // Throws 403 when the source chat is not in this token's allowed list and
+    // resolves the id inside those chats only — a token cannot forward what it
+    // cannot read.
+    const row = await findScopedMessage(auth, sourceJid, messageId)
 
     // ---- Text messages: the same endpoint send-text-message uses. ----
-    const text = textOf(contentOf(row.message))
+    // Unwrapped as read-messages unwraps it (chats.ts), so an edit forwards its new text.
+    const text = plainTextOf(row.message)
     if (text !== undefined) {
-      const evolution = useEvolutionClient()
-      let result: Record<string, unknown>
-      try {
-        result = await evolution<Record<string, unknown>>(`/message/sendText/${encodeURIComponent(instance.name)}`, {
-          method: 'POST',
-          body: { number: targetJid, text: withSendDisclaimer(text, sendDisclaimer) },
-        })
-      }
-      catch (error) {
-        // Evolution's reason lives in the response body, which the raw
-        // FetchError drops — see relayEvolutionSendError.
-        relayEvolutionSendError(error, targetJid, instance.id)
-      }
-      // A 200 means queued, not delivered: the ack, read back later, decides (#239).
-      watchSendAck(instance, result)
+      const result = await postEvolutionSend('/message/sendText', targetJid, {
+        number: targetJid,
+        text: withSendDisclaimer(text, sendDisclaimer),
+      }, 30_000)
       return { ...sendResult(result, { disclaimerAppended: sendDisclaimer }), forwarded: 'text', messageId, from: sourceJid }
     }
 
     // ---- Media messages: the connector's own download path, re-sent. ----
-    // findWhatsappMedia re-runs the scope check and the lookup and adds the
-    // guarantees this tool must not copy-paste: the view-once refusal, the
-    // WhatsApp-media-servers guard, and the meta parsed from the stored
-    // node. Its precise refusals (422) are the message the caller sees; a
-    // row with neither text nor media is refused here, not by guesswork.
-    const target = await findWhatsappMedia(auth, sourceJid, messageId)
+    // mediaTargetOf adds the guarantees this tool must not copy-paste: the
+    // view-once refusal, the WhatsApp-media-servers guard, and the meta parsed
+    // from the stored node. Its precise refusals (422) are the message the
+    // caller sees; a row with neither text nor media is refused there too.
+    const target = mediaTargetOf(row)
     const file = await downloadWhatsappMedia(auth, target, MAX_SEND_FILE_BYTES)
 
     // The caption rides the media node, sender-written; relayed with the
@@ -150,27 +131,15 @@ export default defineKindTool({
     const original = typeof target.media.node.caption === 'string' ? target.media.node.caption : undefined
     const caption = captionWithDisclaimer(original, sendDisclaimer)
     const mediatype = mediatypeOf(target.meta.mediaType)
-    const evolution = useEvolutionClient()
-    let result: Record<string, unknown>
-    try {
-      result = await evolution<Record<string, unknown>>(`/message/sendMedia/${encodeURIComponent(instance.name)}`, {
-        method: 'POST',
-        body: {
-          number: targetJid,
-          mediatype,
-          mimetype: file.mimeType,
-          media: file.data.toString('base64'),
-          ...(file.fileName && { fileName: file.fileName }),
-          ...(caption && { caption }),
-        },
-        // Upload to WhatsApp included; the default 30 s is sized for text.
-        timeout: 120_000,
-      })
-    }
-    catch (error) {
-      relayEvolutionSendError(error, targetJid, instance.id)
-    }
-    watchSendAck(instance, result)
+    // Upload to WhatsApp included; the default 30 s is sized for text.
+    const result = await postEvolutionSend('/message/sendMedia', targetJid, {
+      number: targetJid,
+      mediatype,
+      mimetype: file.mimeType,
+      media: file.data.toString('base64'),
+      ...(file.fileName && { fileName: file.fileName }),
+      ...(caption && { caption }),
+    }, 120_000)
     return {
       ...sendResult(result, { disclaimerAppended: sendDisclaimer }),
       forwarded: mediatype,
@@ -181,42 +150,6 @@ export default defineKindTool({
     }
   },
 })
-
-/* ------------------------------------------------------------------------- *
- * Payload classification (the text half; the media half is whatsapp-media.ts's)
- * ------------------------------------------------------------------------- */
-
-/**
- * Transparent FutureProofMessage wrappers, the same family chats.ts unwraps
- * (`WRAPPER_KEYS` there): album media and caption edits reach the row nested.
- * Bounded, as there, since the payload is JSON-derived and only absurd
- * nesting needs capping. `ephemeralMessage` and the `viewOnceMessage*`
- * family are deliberately absent, for the reason chats.ts gives.
- */
-const WRAPPER_KEYS = ['associatedChildMessage', 'documentWithCaptionMessage', 'editedMessage'] as const
-const MAX_UNWRAP_DEPTH = 4
-
-function contentOf(payload: unknown): Record<string, any> {
-  let current: any = payload
-  for (let depth = 0; depth < MAX_UNWRAP_DEPTH && current && typeof current === 'object'; depth++) {
-    if (typeof current !== 'object') return current
-    const wrapper = WRAPPER_KEYS.find(key => current[key] !== undefined)
-    if (!wrapper) return current as Record<string, any>
-    const inner = current[wrapper]
-    // `associatedChildMessage`/`documentWithCaptionMessage` wrap
-    // `{ message: … }`; `editedMessage` *is* the content.
-    current = inner && typeof inner === 'object' && 'message' in inner ? inner.message : inner
-  }
-  return (current ?? {}) as Record<string, any>
-}
-
-/** The body of a forwardable text message, or undefined when this is not one. */
-function textOf(content: Record<string, any>): string | undefined {
-  if (typeof content.conversation === 'string' && content.conversation !== '') return content.conversation
-  const extended = content.extendedTextMessage
-  if (extended && typeof extended.text === 'string' && extended.text !== '') return extended.text
-  return undefined
-}
 
 /* ------------------------------------------------------------------------- *
  * Media kinds

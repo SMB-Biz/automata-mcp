@@ -71,27 +71,14 @@ export default defineKindTool({
     // LID guard, then scope, before anything leaves (send-common.ts).
     await assertSendRecipient(instance, scope, number)
 
-    const evolution = useEvolutionClient()
-    let result: Record<string, unknown>
-    try {
-      result = await evolution<Record<string, unknown>>(`/message/sendText/${encodeURIComponent(instance.name)}`, {
-        method: 'POST',
-        body: {
-          number,
-          text: withSendDisclaimer(text, sendDisclaimer),
-          ...(checked.mentioned.length && { mentioned: checked.mentioned }),
-        },
-      })
-    }
-    catch (error) {
-      // Evolution's reason lives in the response body, which the raw FetchError
-      // drops — see relayEvolutionSendError.
-      relayEvolutionSendError(error, number, instance.id)
-    }
     // A 200 means Evolution queued the message, not that WhatsApp took it: on
     // a wedged account sends keep answering 200 and stay PENDING. So it clears
     // no dead-socket evidence; the ack, read back later, decides (#239).
-    watchSendAck(instance, result)
+    const result = await postEvolutionSend('/message/sendText', number, {
+      number,
+      text: withSendDisclaimer(text, sendDisclaimer),
+      ...(checked.mentioned.length && { mentioned: checked.mentioned }),
+    }, 30_000)
     return sendResult(result, { disclaimerAppended: sendDisclaimer })
   },
 })

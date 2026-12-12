@@ -20,10 +20,10 @@
 import { z } from 'zod'
 
 /** A person JID as WhatsApp writes one in `mentionedJid`. */
-export const MENTION_JID_PATTERN = /^\d{5,20}@(?:lid|s\.whatsapp\.net)$/
+const MENTION_JID_PATTERN = /^\d{5,20}@(?:lid|s\.whatsapp\.net)$/
 
 /** Most people one message may tag. WhatsApp's own clients allow far more; a model needs no more. */
-export const MAX_MENTIONS = 50
+const MAX_MENTIONS = 50
 
 export const mentionsSchema = z.array(
   z.string().regex(MENTION_JID_PATTERN, 'a member jid ending in @lid or @s.whatsapp.net, exactly as get-whatsapp-group-info returns it'),

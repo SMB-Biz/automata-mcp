@@ -1,4 +1,6 @@
 import { z } from 'zod'
+// Explicit, not auto-imported: spread at module top level (the TDZ rule).
+import { telegramRecipientSchema } from '~~/server/utils/telegram'
 import {
   TELEGRAM_POLL_MAX_EXPLANATION,
   TELEGRAM_POLL_MAX_OPTION,
@@ -41,10 +43,7 @@ export default defineKindTool({
     openWorldHint: true,
   },
   inputSchema: {
-    chatId: z.string().regex(/^-?\d{1,20}$/, 'a chat id written as a string of digits').optional()
-      .describe('Chat id from list-telegram-chats, as a string'),
-    username: z.string().min(1).max(64).optional()
-      .describe('Instead of chatId: a public @username, a t.me link, or a phone number'),
+    ...telegramRecipientSchema,
     question: z.string().min(1).max(TELEGRAM_POLL_MAX_QUESTION)
       .describe('Poll question, sent exactly as written (Telegram\'s limit is 300 characters)'),
     options: z.array(z.string().min(1).max(TELEGRAM_POLL_MAX_OPTION))
@@ -64,10 +63,6 @@ export default defineKindTool({
   handler: async ({ chatId, username, question, options, type, correctOptionIndex, explanation, isAnonymous, allowsMultipleAnswers }) => {
     const { scope, sendDisclaimer } = useMcpAuth()
 
-    if (Boolean(chatId) === Boolean(username)) {
-      throw createError({ statusCode: 400, message: 'Pass exactly one of `chatId` or `username`.' })
-    }
-
     // The disclaimer rides on the question, the poll's only free text, and
     // counts against Telegram's 300 characters (refused, not clipped).
     const fullQuestion = pollQuestionWithDisclaimer(question, sendDisclaimer, TELEGRAM_POLL_MAX_QUESTION)
@@ -84,13 +79,7 @@ export default defineKindTool({
     }
     catch (error) {
       // An older bridge has no poll route: say so, rather than "Not found".
-      if (isBridgeRouteMissing(error)) {
-        console.error('[telegram] send-telegram-poll: the Telegram bridge has no poll route; it needs updating')
-        throw createError({
-          statusCode: 503,
-          message: 'This connection\'s Telegram bridge is too old to send polls; it needs updating. Nothing was sent.',
-        })
-      }
+      refuseIfBridgeTooOld(error, 'send polls', true)
       relayBridgeError(error, 'send the poll')
     }
   },

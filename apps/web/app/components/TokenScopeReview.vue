@@ -1,6 +1,4 @@
 <script setup lang="ts">
-import { TOOL_CATEGORIES, TOOL_CATEGORY_COPY } from '#shared/tool-category'
-
 /**
  * The last step of token setup, and the first one an edit opens on: every
  * answer on one screen, each with the step that changes it. Reads only — what
@@ -26,13 +24,8 @@ const emit = defineEmits<{ goto: [step: 'basics' | 'actions' | 'reach' | 'sendin
 const SHOWN = 8
 
 /** Granted actions by category, in the order the Actions step lists them. */
-const actionLines = computed(() => TOOL_CATEGORIES
-  .map(category => ({
-    title: TOOL_CATEGORY_COPY[category].title,
-    // A deprecated alias is named only when the token names it; "Everything" covers it silently.
-    tools: props.tools.filter(tool => (tool.category ?? 'read') === category && grantsTool(props.scope, tool)
-      && (!tool.deprecated || props.scope.tool_names.includes(tool.name))),
-  }))
+const actionLines = computed(() => toolsByCategory(props.tools, props.scope)
+  .map(group => ({ title: group.title, tools: group.tools.filter(tool => grantsTool(props.scope, tool)) }))
   .filter(line => line.tools.length > 0))
 
 /** Opt-in actions "Everything" leaves out, named so the review says what it does not grant. */

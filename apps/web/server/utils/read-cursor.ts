@@ -59,3 +59,42 @@ export function decodeCursor(raw: string, kind: CursorKind, chat: string): ReadC
   }
   return { kind, chat, ts: t, id: i }
 }
+
+/** What the read tools say about `after`, worded once. */
+export const AFTER_DESCRIPTION = 'A `cursor` from an earlier read of this chat: return only messages newer than it, oldest first. '
+  + 'Not combined with `page`, `since` or `until`.'
+
+/**
+ * A read's `after` argument, checked against the rest of the request: the
+ * cursor, a refusal worded for the caller, or undefined when none was passed.
+ */
+export function cursorFromRequest(
+  after: string | undefined,
+  kind: CursorKind,
+  chat: string,
+  request: { page: number, since?: string, until?: string },
+): ReadCursor | { refused: string } | undefined {
+  if (after === undefined) return undefined
+  if (request.page !== 1 || request.since || request.until) {
+    return { refused: '`after` reads forward from a cursor; it takes no `page`, `since` or `until`.' }
+  }
+  return decodeCursor(after, kind, chat)
+}
+
+/** The cursor after a forward read: its newest message, or the same one when nothing was new. */
+export function cursorAfter(cursor: ReadCursor, newest: { ts: number, id: string } | undefined): string {
+  return encodeCursor(newest ? { ...cursor, ...newest } : cursor)
+}
+
+/** The cursor a first page hands out for later polls; an empty chat starts from the beginning. */
+export function firstPageCursor(kind: CursorKind, chat: string, newest: { ts: number, id: string } | undefined): string {
+  return encodeCursor(newest ? { kind, chat, ...newest } : startCursor(kind, chat))
+}
+
+/** The `note` of a forward read. */
+export function afterNote(hasMore: boolean, count: number): string {
+  if (hasMore) return 'Oldest first. More new messages follow: call again with `after` set to this `cursor`.'
+  return count
+    ? 'Oldest first. These are all the messages newer than `after`; keep `cursor` for the next check.'
+    : 'Nothing new since `after`; `cursor` is unchanged.'
+}

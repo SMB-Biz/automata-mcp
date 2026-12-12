@@ -17,14 +17,10 @@ export default defineEventHandler(async (event) => {
     'content-security-policy': `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; connect-src 'self'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'`,
   })
 
-  const closed = {
-    unknown: 'This upload link is not valid.',
-    expired: 'This upload link has expired. Ask the assistant for a new one.',
-    filled: 'A file was already uploaded to this link.',
-  } as const
   if (state.state !== 'open') {
-    setResponseStatus(event, state.state === 'unknown' ? 404 : state.state === 'expired' ? 410 : 409)
-    return page(nonce, `<p>${closed[state.state]}</p>`, '')
+    const { statusCode, message } = SLOT_REFUSALS[state.state]
+    setResponseStatus(event, statusCode)
+    return page(nonce, `<p>${message}</p>`, '')
   }
 
   const minutes = Math.max(1, Math.round((Date.parse(state.expiresAt) - Date.now()) / 60_000))

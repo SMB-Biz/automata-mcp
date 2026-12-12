@@ -49,7 +49,7 @@ export default defineKindTool({
     await assertSendRecipient(instance, scope, number)
 
     const image = await loadSendImage({ imageUrl, imageBase64, uploadId })
-    const result = await sendWhatsappFile(instance, number, image, captionWithDisclaimer(caption, sendDisclaimer))
+    const result = await sendWhatsappFile(number, image, captionWithDisclaimer(caption, sendDisclaimer))
     return sendResult(result, { disclaimerAppended: sendDisclaimer })
   },
 })

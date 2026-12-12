@@ -162,7 +162,7 @@ async function indexFindings(tx: TransactionSql, scope: McpScope): Promise<Healt
   for (const row of unused) {
     findings.push({
       severity: 'warning',
-      message: `Index ${row.schema}.${row.index} on ${row.table} has never been used since statistics were last reset (${formatSize(Number(row.bytes))}). Check replicas before dropping it: their scans are not counted here.`,
+      message: `Index ${row.schema}.${row.index} on ${row.table} has never been used since statistics were last reset (${formatBytes(Number(row.bytes))}). Check replicas before dropping it: their scans are not counted here.`,
       table: `${row.schema}.${row.table}`,
       index: row.index,
       bytes: Number(row.bytes),
@@ -218,22 +218,20 @@ async function sequenceFindings(tx: TransactionSql, scope: McpScope): Promise<He
   // column); an all-tables token also sees sequences owned by nothing.
   const rows = await tx<{ schema: string, sequence: string, last: string, max: string, owner: string | null }[]>`
     SELECT s.schemaname AS schema, s.sequencename AS sequence, s.last_value::text AS last, s.max_value::text AS max,
-           (SELECT tn.nspname || '.' || t.relname
-              FROM pg_catalog.pg_depend d
-              JOIN pg_catalog.pg_class t ON t.oid = d.refobjid
-              JOIN pg_catalog.pg_namespace tn ON tn.oid = t.relnamespace
-             WHERE d.objid = sc.oid AND d.classid = 'pg_catalog.pg_class'::regclass
-               AND d.refclassid = 'pg_catalog.pg_class'::regclass AND d.deptype IN ('a', 'i')
-             LIMIT 1) AS owner
+           owner.name AS owner
     FROM pg_catalog.pg_sequences s
     JOIN pg_catalog.pg_namespace sn ON sn.nspname = s.schemaname
     JOIN pg_catalog.pg_class sc ON sc.relnamespace = sn.oid AND sc.relname = s.sequencename
+    LEFT JOIN LATERAL (
+      SELECT t.oid, tn.nspname || '.' || t.relname AS name
+        FROM pg_catalog.pg_depend d
+        JOIN pg_catalog.pg_class t ON t.oid = d.refobjid
+        JOIN pg_catalog.pg_namespace tn ON tn.oid = t.relnamespace
+       WHERE d.objid = sc.oid AND d.classid = 'pg_catalog.pg_class'::regclass
+         AND d.refclassid = 'pg_catalog.pg_class'::regclass AND d.deptype IN ('a', 'i')
+       LIMIT 1) owner ON true
     WHERE s.last_value IS NOT NULL AND s.increment_by > 0
-      AND (${scope.allTables} OR EXISTS (
-        SELECT 1 FROM pg_catalog.pg_depend d
-        WHERE d.objid = sc.oid AND d.classid = 'pg_catalog.pg_class'::regclass
-          AND d.refclassid = 'pg_catalog.pg_class'::regclass AND d.deptype IN ('a', 'i')
-          AND d.refobjid IN (${scopedRelations(tx, scope)})))`
+      AND (${scope.allTables} OR owner.oid IN (${scopedRelations(tx, scope)}))`
   const findings: HealthFinding[] = []
   const judged = rows
     .map(row => ({ ...row, used: Number(row.last) / Number(row.max) }))
@@ -282,12 +280,6 @@ async function cacheFindings(tx: TransactionSql): Promise<HealthFinding[]> {
   return findings
 }
 
-function formatSize(bytes: number): string {
-  if (bytes >= 1024 ** 3) return `${Math.round(bytes / 1024 ** 3 * 10) / 10} GB`
-  if (bytes >= 1024 ** 2) return `${Math.round(bytes / 1024 ** 2 * 10) / 10} MB`
-  return `${Math.round(bytes / 1024)} KB`
-}
-
 // ── get-top-queries ─────────────────────────────────────────────────────────
 
 export const TOP_QUERY_SORTS = ['total_time', 'mean_time', 'resources'] as const
@@ -305,7 +297,7 @@ export type TopQuery = {
 }
 
 export type TopQueriesResult =
-  | { available: true, queries: TopQuery[], truncatedValues: number, statsSince?: string }
+  | { available: true, queries: TopQuery[], truncatedValues: number }
   | { available: false, reason: string }
 
 const SETUP_STEPS = 'Enable it with `shared_preload_libraries = \'pg_stat_statements\'` in postgresql.conf (a restart), '
@@ -339,26 +331,18 @@ export async function pgTopQueries(
         : tx`ORDER BY (shared_blks_hit + shared_blks_read + temp_blks_read + temp_blks_written) DESC`
 
     type Row = { query: string | null, calls: string, total_ms: number, mean_ms: number, rows: string, hit: string, read: string, temp: string }
+    // PG 13 renamed total_time/mean_time to *_exec_time: a fixed name either way, never the caller's.
+    const [total, mean] = version >= 130000 ? ['total_exec_time', 'mean_exec_time'] : ['total_time', 'mean_time']
     let rows: Row[]
     try {
-      // Two fixed texts: PG 13 renamed total_time/mean_time to *_exec_time.
-      rows = version >= 130000
-        ? await tx<Row[]>`
-            SELECT query, calls::text, total_exec_time AS total_ms, mean_exec_time AS mean_ms, rows::text,
-                   shared_blks_hit::text AS hit, shared_blks_read::text AS read,
-                   (temp_blks_read + temp_blks_written)::text AS temp
-            FROM ${view}.pg_stat_statements
-            WHERE dbid = (SELECT oid FROM pg_catalog.pg_database WHERE datname = current_database())
-            ${order}
-            LIMIT ${options.limit}`
-        : await tx<Row[]>`
-            SELECT query, calls::text, total_time AS total_ms, mean_time AS mean_ms, rows::text,
-                   shared_blks_hit::text AS hit, shared_blks_read::text AS read,
-                   (temp_blks_read + temp_blks_written)::text AS temp
-            FROM ${view}.pg_stat_statements
-            WHERE dbid = (SELECT oid FROM pg_catalog.pg_database WHERE datname = current_database())
-            ${order}
-            LIMIT ${options.limit}`
+      rows = await tx<Row[]>`
+        SELECT query, calls::text, ${tx(total)} AS total_ms, ${tx(mean)} AS mean_ms, rows::text,
+               shared_blks_hit::text AS hit, shared_blks_read::text AS read,
+               (temp_blks_read + temp_blks_written)::text AS temp
+        FROM ${view}.pg_stat_statements
+        WHERE dbid = (SELECT oid FROM pg_catalog.pg_database WHERE datname = current_database())
+        ${order}
+        LIMIT ${options.limit}`
     }
     catch (error) {
       // 55000: the library is not preloaded, so the view cannot answer.
@@ -370,13 +354,11 @@ export async function pgTopQueries(
 
     let truncatedValues = 0
     const queries = rows.map((row) => {
-      let text = row.query ?? '<insufficient privilege>'
-      if (!options.fullValues && text.length > MAX_CELL_CHARS) {
-        text = `${text.slice(0, MAX_CELL_CHARS)}…`
-        truncatedValues++
-      }
+      // Clipped like a run-query cell (db-rows.ts), so both read alike.
+      const text = serialiseCell(row.query ?? '<insufficient privilege>', { binaryLabel: 'bytea', fullValues: options.fullValues })
+      if (text.truncated) truncatedValues++
       return {
-        query: text,
+        query: text.value as string,
         calls: Number(row.calls),
         totalMs: Math.round(Number(row.total_ms) * 10) / 10,
         meanMs: Math.round(Number(row.mean_ms) * 100) / 100,

@@ -63,21 +63,11 @@ export default defineKindTool({
     const text = captionWithDisclaimer(caption, sendDisclaimer)
 
     const outcome = await sendFilesInOrder(files, (file, index) => sendWhatsappFile(
-      instance,
       number,
       file,
       index === 0 ? text : undefined,
       index === 0 ? checked.mentioned : [],
     ))
-    const results = outcome.sent.map((body, index) => ({
-      ...sendResult(body, {}),
-      file: files[index]!.kind === 'photo' ? 'photo' : files[index]!.fileName,
-    }))
-    const note = stoppedNote(outcome)
-    return {
-      sent: results,
-      ...(note && { partial: true, note }),
-      ...(sendDisclaimer && { disclaimerAppended: sendDisclaimer }),
-    }
+    return filesSentResult(files, outcome, body => sendResult(body, {}), sendDisclaimer)
   },
 })

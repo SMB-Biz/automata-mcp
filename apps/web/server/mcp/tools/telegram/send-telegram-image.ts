@@ -1,4 +1,6 @@
 import { z } from 'zod'
+// Explicit, not auto-imported: spread at module top level (the TDZ rule).
+import { telegramRecipientSchema } from '~~/server/utils/telegram'
 
 /**
  * Deprecated alias of `send-telegram-media` (#314), kept because tokens store
@@ -35,10 +37,7 @@ export default defineKindTool({
     openWorldHint: true,
   },
   inputSchema: {
-    chatId: z.string().regex(/^-?\d{1,20}$/, 'a chat id written as a string of digits').optional()
-      .describe('Chat id from list-telegram-chats, as a string'),
-    username: z.string().min(1).max(64).optional()
-      .describe('Instead of chatId: a public @username, a t.me link, or a phone number'),
+    ...telegramRecipientSchema,
     ...sendImageInputSchema,
     caption: z.string().max(1024).optional()
       .describe('Text shown under the photo, sent exactly as written (at most 1024 characters)'),
@@ -46,9 +45,6 @@ export default defineKindTool({
   handler: async ({ chatId, username, imageUrl, imageBase64, uploadId, caption }) => {
     const { scope, sendDisclaimer } = useMcpAuth()
 
-    if (Boolean(chatId) === Boolean(username)) {
-      throw createError({ statusCode: 400, message: 'Pass exactly one of `chatId` or `username`.' })
-    }
     const text = telegramCaption(caption, sendDisclaimer)
 
     const bridge = useTelegramBridge()

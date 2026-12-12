@@ -168,6 +168,7 @@ function submit() {
       :kind="kind"
       :section="current === 'basics' ? 'actions' : current"
       :basics="basics"
+      :can-send="canSend"
       @goto="goto"
     />
 

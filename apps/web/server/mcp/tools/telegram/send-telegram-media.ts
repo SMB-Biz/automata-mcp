@@ -1,4 +1,6 @@
 import { z } from 'zod'
+// Explicit, not auto-imported: spread at module top level (the TDZ rule).
+import { telegramRecipientSchema } from '~~/server/utils/telegram'
 
 /**
  * Write tool: up to five files, each its own Telegram message — photos (JPEG,
@@ -36,10 +38,7 @@ export default defineKindTool({
     openWorldHint: true,
   },
   inputSchema: {
-    chatId: z.string().regex(/^-?\d{1,20}$/, 'a chat id written as a string of digits').optional()
-      .describe('Chat id from list-telegram-chats, as a string'),
-    username: z.string().min(1).max(64).optional()
-      .describe('Instead of chatId: a public @username, a t.me link, or a phone number'),
+    ...telegramRecipientSchema,
     items: sendMediaItemsSchema,
     caption: z.string().max(1024).optional()
       .describe('Text shown under the first file, sent exactly as written'),
@@ -47,9 +46,6 @@ export default defineKindTool({
   handler: async ({ chatId, username, items, caption }) => {
     const { scope, sendDisclaimer } = useMcpAuth()
 
-    if (Boolean(chatId) === Boolean(username)) {
-      throw createError({ statusCode: 400, message: 'Pass exactly one of `chatId` or `username`.' })
-    }
     const text = telegramCaption(caption, sendDisclaimer)
 
     const bridge = useTelegramBridge()
@@ -58,14 +54,6 @@ export default defineKindTool({
 
     const files = await loadSendItems(items)
     const outcome = await sendFilesInOrder(files, (file, index) => sendTelegramFile(bridge, target, file, index === 0 ? text : ''))
-    const note = stoppedNote(outcome)
-    return {
-      sent: outcome.sent.map((result, index) => ({
-        ...result,
-        file: files[index]!.kind === 'photo' ? 'photo' : files[index]!.fileName,
-      })),
-      ...(note && { partial: true, note }),
-      ...(sendDisclaimer && { disclaimerAppended: sendDisclaimer }),
-    }
+    return filesSentResult(files, outcome, sent => sent, sendDisclaimer)
   },
 })

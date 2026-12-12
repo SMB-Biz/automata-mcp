@@ -82,8 +82,11 @@ const webhookBody = z.object({
     .default({}),
 })
 
+/** A chat as a Bot API marked id, written as digits: JS numbers round 64-bit ids. */
+const chatIdSchema = z.string().regex(/^-?\d{1,20}$/, 'a chat id as a string of digits')
+
 const backfillBody = z.object({
-  chatId: z.string().regex(/^-?\d{1,20}$/, 'a chat id as a string of digits'),
+  chatId: chatIdSchema,
   // Also start a broadcast channel's history that backfill skipped: the owner's
   // opt-in, after a warning, one channel per request.
   channel: z.boolean().default(false),
@@ -93,7 +96,7 @@ const resolveBody = z.object({ query: z.string().trim().min(1).max(256) })
 
 const sendBody = z.object({
   // A marked chat id as a string: a JS number would round a 64-bit id into a different chat.
-  chatId: z.string().regex(/^-?\d{1,20}$/, 'a chat id as a string of digits'),
+  chatId: chatIdSchema,
   // Telegram's own limit for one text message.
   text: z.string().min(1).max(4096),
 })
@@ -101,7 +104,7 @@ const sendBody = z.object({
 // Telegram's poll limits, re-checked here: the app validates too, but the
 // bridge is the last thing before Telegram and other callers may not.
 const sendPollBody = z.object({
-  chatId: z.string().regex(/^-?\d{1,20}$/, 'a chat id as a string of digits'),
+  chatId: chatIdSchema,
   question: z.string().min(1).max(300),
   options: z.array(z.string().min(1).max(100)).min(2).max(12),
   type: z.enum(['quiz', 'regular']).default('regular'),
@@ -126,7 +129,7 @@ const sendPollBody = z.object({
 })
 
 const sendPhotoBody = z.object({
-  chatId: z.string().regex(/^-?\d{1,20}$/, 'a chat id as a string of digits'),
+  chatId: chatIdSchema,
   // Telegram's caption limit for an ordinary account; empty = no caption.
   caption: z.string().max(1024).default(''),
   // Only what the app sends after checking the bytes: both go as a photo.
@@ -135,7 +138,7 @@ const sendPhotoBody = z.object({
 })
 
 const sendDocumentBody = z.object({
-  chatId: z.string().regex(/^-?\d{1,20}$/, 'a chat id as a string of digits'),
+  chatId: chatIdSchema,
   caption: z.string().max(1024).default(''),
   // Cleaned by the app (send-file.ts `sendFileName`); checked again here
   // because it becomes the name recipients see: no path, no control chars.
@@ -163,7 +166,7 @@ const sendDocumentBody = z.object({
 const MEDIA_MAX_BYTES = 50 * 1024 * 1024
 
 const mediaQuery = z.object({
-  chatId: z.string().regex(/^-?\d{1,20}$/, 'a chat id as a string of digits'),
+  chatId: chatIdSchema,
   messageId: z.coerce.number().int().positive().max(2 ** 31 - 1),
   maxBytes: z.coerce.number().int().positive().max(MEDIA_MAX_BYTES).default(MEDIA_MAX_BYTES),
 })

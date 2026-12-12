@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import type { AppInstance } from './app-db'
 import type { McpAuth } from './mcp-auth'
 import { assertChatAllowed, type McpScope } from './mcp-scope'
@@ -382,6 +383,20 @@ export function isBridgeRouteMissing(error: unknown): boolean {
     && (error as { data?: { code?: unknown } } | undefined)?.data?.code === undefined
 }
 
+/**
+ * A bridge older than the route the app called (`isBridgeRouteMissing`) =
+ * 503 naming the update, logged; anything else returns for the caller to relay.
+ * `action` reads after "too old to" ("send polls").
+ */
+export function refuseIfBridgeTooOld(error: unknown, action: string, sends: boolean): void {
+  if (!isBridgeRouteMissing(error)) return
+  console.error(`[telegram] the Telegram bridge cannot ${action}: it has no route for it and needs updating`)
+  throw createError({
+    statusCode: 503,
+    message: `This connection's Telegram bridge is too old to ${action}; it needs updating.${sends ? ' Nothing was sent.' : ''}`,
+  })
+}
+
 /** Written for whoever can act on it, which is whoever runs the bridge. */
 export function telegramNotConfiguredMessage(action?: string): string {
   return `${action ? `Could not ${action}: ` : ''}Telegram is not set up on this deployment yet. `
@@ -429,6 +444,17 @@ export async function deploymentBridgeReadiness(): Promise<BridgeReadiness> {
  * for the browser and pass through unchanged.
  */
 /**
+ * Every Telegram send tool's recipient: exactly one of the two, which
+ * `resolveTelegramSendTarget` enforces (zod can't say "one of" in a flat shape).
+ */
+export const telegramRecipientSchema = {
+  chatId: z.string().regex(/^-?\d{1,20}$/, 'a chat id written as a string of digits').optional()
+    .describe('Chat id from list-telegram-chats, as a string'),
+  username: z.string().min(1).max(64).optional()
+    .describe('Instead of chatId: a public @username, a t.me link, or a phone number'),
+}
+
+/**
  * The chat a send goes to, checked against the token's scope. A username is
  * resolved through the bridge **before** the check, so a scoped token cannot
  * reach by name a chat it could not reach by id; a bridge that cannot answer
@@ -440,6 +466,9 @@ export async function resolveTelegramSendTarget(
   recipient: { chatId?: string, username?: string },
   what: 'message' | 'image' | 'file' | 'poll',
 ): Promise<string> {
+  if (Boolean(recipient.chatId) === Boolean(recipient.username)) {
+    throw createError({ statusCode: 400, message: 'Pass exactly one of `chatId` or `username`.' })
+  }
   let target: string
   if (recipient.chatId) {
     target = recipient.chatId

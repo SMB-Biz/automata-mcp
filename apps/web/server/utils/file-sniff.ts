@@ -24,6 +24,13 @@
  */
 export const MAX_SEND_PHOTO_BYTES = 5 * 1024 * 1024
 
+/**
+ * Largest document sent. The base64 sits in memory and goes out as one JSON
+ * body to Evolution. Here, a module with no imports, so the upload cap
+ * (send-uploads.ts) reads it at load without an import cycle through send-file.ts.
+ */
+export const MAX_SEND_FILE_BYTES = 16 * 1024 * 1024
+
 export type SniffedType =
   | { kind: 'photo', mimeType: 'image/jpeg', extension: 'jpg' }
   | { kind: 'photo', mimeType: 'image/png', extension: 'png' }

@@ -11,13 +11,12 @@ export default defineEventHandler(async (event) => {
   setResponseHeaders(event, { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' })
 
   // Before reading the body: a dead link costs the uploader no upload.
-  const slot = getRouterParam(event, 'slot')
-  assertSlotOpen(await readUploadSlot(slot))
+  const slot = assertSlotOpen(await readUploadSlot(getRouterParam(event, 'slot')))
 
   await readCappedBody(event, MAX_UPLOAD_BYTES)
   const body = await readRawBody(event, false)
   const fileName = fileNameFrom(getRequestHeader(event, 'x-file-name') ?? getQuery(event).name)
-  const stored = await fillUploadSlot(slot, body ? Buffer.from(body) : Buffer.alloc(0), fileName)
+  const stored = await fillUploadSlot(slot, body ?? Buffer.alloc(0), fileName)
   return { uploaded: true, ...stored, note: 'Uploaded. Pass the uploadId to the send tool; the file can be sent once.' }
 })
 

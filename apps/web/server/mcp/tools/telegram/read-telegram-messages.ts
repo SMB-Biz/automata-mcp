@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import type { TelegramHistory, TelegramMessage } from '~~/server/utils/telegram-db'
-import type { ReadCursor } from '~~/server/utils/read-cursor'
+// Explicit, not auto-imported: read at module top level (the TDZ rule).
+import { AFTER_DESCRIPTION } from '~~/server/utils/read-cursor'
 
 /**
  * Read tool. Refuses loudly when the chat is out of scope, like `read-messages`:
@@ -59,10 +60,7 @@ export default defineKindTool({
     since: z.string().optional().describe('Only messages at or after this date, e.g. 2024-03-01 or 2024-03-01T12:00:00Z'),
     until: z.string().optional().describe('Only messages at or before this date. Pass back `window.until` from a previous page when paging a range.'),
     topicId: z.number().int().positive().optional().describe('In a forum supergroup, only messages in this topic'),
-    after: z.string().max(600).optional().describe(
-      'A `cursor` from an earlier read of this chat: return only messages newer than it, oldest first. '
-      + 'Not combined with `page`, `since` or `until`.',
-    ),
+    after: z.string().max(600).optional().describe(AFTER_DESCRIPTION),
     includeDeleted: z.boolean().default(false).describe('Include deleted messages as placeholders with no text. Off by default.'),
     includeService: z.boolean().default(false).describe('Include service messages: joins, leaves, pins, title and photo changes. Off by default.'),
   },
@@ -71,15 +69,8 @@ export default defineKindTool({
 
     assertChatAllowed(scope, chatId)
 
-    let cursorIn: ReadCursor | undefined
-    if (after !== undefined) {
-      if (page !== 1 || since || until) {
-        throw createError({ statusCode: 400, message: '`after` reads forward from a cursor; it takes no `page`, `since` or `until`.' })
-      }
-      const decoded = decodeCursor(after, 'telegram', chatId)
-      if ('refused' in decoded) throw createError({ statusCode: 400, message: decoded.refused })
-      cursorIn = decoded
-    }
+    const cursorIn = cursorFromRequest(after, 'telegram', chatId, { page, since, until })
+    if (cursorIn && 'refused' in cursorIn) throw createError({ statusCode: 400, message: cursorIn.refused })
 
     const chat = await telegramChat(instance, chatId)
     if (!chat) {
@@ -114,20 +105,16 @@ export default defineKindTool({
         count: messages.length,
         // Oldest first here: more newer messages wait behind this page.
         hasMore,
-        cursor: encodeCursor(newest ? { ...cursorIn, ...newest } : cursorIn),
+        cursor: cursorAfter(cursorIn, newest),
         ...(chat.migratedTo && { migratedTo: chat.migratedTo }),
-        note: hasMore
-          ? 'Oldest first. More new messages follow: call again with `after` set to this `cursor`.'
-          : messages.length
-            ? 'Oldest first. These are all the messages newer than `after`; keep `cursor` for the next check.'
-            : 'Nothing new since `after`; `cursor` is unchanged.',
+        note: afterNote(hasMore, messages.length),
         messages,
       }
     }
 
     // A cursor for later polls, from a read that started at the newest message.
     const cursor = page === 1 && !range.until
-      ? encodeCursor(newest ? { kind: 'telegram', chat: chatId, ...newest } : startCursor('telegram', chatId))
+      ? firstPageCursor('telegram', chatId, newest)
       : undefined
 
     const covered = coveredSpan(messages)

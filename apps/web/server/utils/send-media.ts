@@ -1,11 +1,10 @@
 import { z } from 'zod'
-import type { AppInstance } from './app-db'
 import type { BridgeSent, TelegramBridge } from './telegram'
-import { MAX_SEND_PHOTO_BYTES } from './file-sniff'
+import { MAX_SEND_FILE_BYTES, MAX_SEND_PHOTO_BYTES } from './file-sniff'
 // Explicit, not auto-imported: read at module top level, so this file must
 // evaluate after send-file.ts (the TDZ crash a cross-file top-level read can
 // cause in the built server).
-import { MAX_SEND_FILE_BYTES, type SendFile, type SendFileSource, sendFileSourceSchema } from './send-file'
+import { type SendFile, type SendFileSource, sendFileSourceSchema } from './send-file'
 
 /**
  * Sending files: one per WhatsApp/Telegram message, the way both apps show
@@ -32,15 +31,15 @@ import { MAX_SEND_FILE_BYTES, type SendFile, type SendFileSource, sendFileSource
 export const MAX_SEND_MEDIA_ITEMS = 5
 
 /** Bytes held for one call, all items together. */
-export const MAX_SEND_MEDIA_TOTAL_BYTES = 32 * 1024 * 1024
+const MAX_SEND_MEDIA_TOTAL_BYTES = 32 * 1024 * 1024
 
 /** Pause between two files of one call. */
 const MEDIA_SEND_GAP_MS = 1500
 
 /** Telegram's caption limit for an ordinary account. */
-export const TELEGRAM_MAX_CAPTION = 1024
+const TELEGRAM_MAX_CAPTION = 1024
 
-export const sendMediaItemSchema = z.object(sendFileSourceSchema)
+const sendMediaItemSchema = z.object(sendFileSourceSchema)
 
 export const sendMediaItemsSchema = z.array(sendMediaItemSchema).min(1).max(MAX_SEND_MEDIA_ITEMS).describe(
   `The files, sent in this order as separate messages (at most ${MAX_SEND_MEDIA_ITEMS}). Each takes exactly one of `
@@ -114,7 +113,7 @@ export async function sendFilesInOrder<R>(
 }
 
 /** The note a partial run carries, in words the caller can act on. */
-export function stoppedNote(outcome: MediaSendOutcome<unknown>): string | undefined {
+function stoppedNote(outcome: MediaSendOutcome<unknown>): string | undefined {
   const stop = outcome.stopped
   if (!stop) return undefined
   return `Only the first ${outcome.sent.length} file(s) were sent. Item ${stop.item} failed (${stop.error}), so it and `
@@ -122,56 +121,53 @@ export function stoppedNote(outcome: MediaSendOutcome<unknown>): string | undefi
 }
 
 /**
+ * A media tool's answer: each sent file (shaped by `shape`) named by what it
+ * was, `partial` + `note` when the run stopped early, and the disclaimer.
+ */
+export function filesSentResult<R>(
+  files: readonly SendFile[],
+  outcome: MediaSendOutcome<R>,
+  shape: (sent: R) => Record<string, unknown>,
+  disclaimer: string | undefined,
+) {
+  const note = stoppedNote(outcome)
+  return {
+    sent: outcome.sent.map((sent, index) => ({
+      ...shape(sent),
+      file: files[index]!.kind === 'photo' ? 'photo' : files[index]!.fileName,
+    })),
+    ...(note && { partial: true, note }),
+    ...(disclaimer && { disclaimerAppended: disclaimer }),
+  }
+}
+
+/**
  * One file through Evolution's `sendMedia`: a photo as `image`, anything else
  * as `document` under its cleaned name. Bytes as base64, never a URL Evolution
- * would download from inside our network (send-file.ts). Answers Evolution's
- * body; the caller watches the ack.
+ * would download from inside our network (send-file.ts). The caller has run
+ * `assertSendRecipient`; `postEvolutionSend` relays a refusal and watches the ack.
  */
 export async function sendWhatsappFile(
-  instance: AppInstance,
   number: string,
   file: SendFile,
   caption: string | undefined,
   mentioned: readonly string[] = [],
 ): Promise<Record<string, unknown>> {
-  const evolution = useEvolutionClient()
-  try {
-    const result = await evolution<Record<string, unknown>>(`/message/sendMedia/${encodeURIComponent(instance.name)}`, {
-      method: 'POST',
-      body: {
-        number,
-        mediatype: file.kind === 'photo' ? 'image' : 'document',
-        mimetype: file.mimeType,
-        media: file.bytes.toString('base64'),
-        fileName: file.fileName,
-        ...(caption && { caption }),
-        ...(mentioned.length && { mentioned }),
-      },
-      // Upload to WhatsApp included; the default 30 s is sized for text.
-      timeout: 120_000,
-    })
-    // Same receipt read-back as text sends (#239): a 200 means queued.
-    watchSendAck(instance, result)
-    return result
-  }
-  catch (error) {
-    relayEvolutionSendError(error, number, instance.id)
-  }
+  // Upload to WhatsApp included; the default 30 s is sized for text.
+  return postEvolutionSend('/message/sendMedia', number, {
+    number,
+    mediatype: file.kind === 'photo' ? 'image' : 'document',
+    mimetype: file.mimeType,
+    media: file.bytes.toString('base64'),
+    fileName: file.fileName,
+    ...(caption && { caption }),
+    ...(mentioned.length && { mentioned }),
+  }, 120_000)
 }
 
 /** The caption with the disclaimer, refused when that passes Telegram's limit. */
 export function telegramCaption(caption: string | undefined, disclaimer: string | undefined): string {
-  const text = captionWithDisclaimer(caption, disclaimer) ?? ''
-  if ([...text].length > TELEGRAM_MAX_CAPTION) {
-    const length = [...text].length
-    throw createError({
-      statusCode: 400,
-      message: `With the disclaimer this account appends to every message, the caption is ${length} characters — `
-        + `over Telegram's ${TELEGRAM_MAX_CAPTION}. Shorten it by at least ${length - TELEGRAM_MAX_CAPTION} `
-        + 'characters. Nothing was sent.',
-    })
-  }
-  return text
+  return withinLimit(captionWithDisclaimer(caption, disclaimer) ?? '', TELEGRAM_MAX_CAPTION, 'caption')
 }
 
 /**
@@ -191,14 +187,7 @@ export async function sendTelegramFile(
       : await bridge.sendDocument(chatId, file, caption)
   }
   catch (error) {
-    if (isBridgeRouteMissing(error)) {
-      const what = file.kind === 'photo' ? 'images' : 'documents'
-      console.error(`[telegram] the Telegram bridge has no route to send ${what}; it needs updating`)
-      throw createError({
-        statusCode: 503,
-        message: `This connection's Telegram bridge is too old to send ${what}; it needs updating. Nothing was sent.`,
-      })
-    }
+    refuseIfBridgeTooOld(error, file.kind === 'photo' ? 'send images' : 'send documents', true)
     relayBridgeError(error, 'send the file')
   }
 }

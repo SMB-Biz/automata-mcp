@@ -1250,6 +1250,29 @@ interface NormalizedMessage {
 }
 
 /**
+ * A row's `type` as read-messages reports it: the stored type, or, for a
+ * wrapped row (an edit, an album item), the type of what it wraps. Search
+ * calls this so the same message never carries two types (#282).
+ */
+export function messageTypeOf(message: unknown, messageType?: string): string | undefined {
+  return classifyContent(message, messageType).type ?? undefined
+}
+
+/**
+ * The text of a plain text message (`conversation` / `extendedTextMessage`),
+ * after the same unwrapping read-messages does — an edit forwards its new
+ * text. Undefined for anything else: media, control records, encrypted edits.
+ */
+export function plainTextOf(message: unknown): string | undefined {
+  const content = classifyContent(message)
+  if (content.noise || content.unreadable || !content.payload) return undefined
+  const { conversation, extendedTextMessage } = content.payload
+  if (typeof conversation === 'string' && conversation !== '') return conversation
+  if (typeof extendedTextMessage?.text === 'string' && extendedTextMessage.text !== '') return extendedTextMessage.text
+  return undefined
+}
+
+/**
  * What is actually in a message payload, once the wrappers are off.
  *
  * Three types arrive with nothing readable at the level the extractors look at,
@@ -1278,15 +1301,6 @@ interface NormalizedMessage {
  * So `total` counts rows this function then discards, and the count is reported
  * rather than subtracted — see `MessagePage`.
  */
-/**
- * A row's `type` as read-messages reports it: the stored type, or, for a
- * wrapped row (an edit, an album item), the type of what it wraps. Search
- * calls this so the same message never carries two types (#282).
- */
-export function messageTypeOf(message: unknown, messageType?: string): string | undefined {
-  return classifyContent(message, messageType).type ?? undefined
-}
-
 function classifyContent(message: unknown, messageType?: string): NormalizedMessage {
   let payload = asRecord(message)
 
@@ -1536,10 +1550,6 @@ function isoFromEpochSeconds(value: number | string | undefined | null): string 
 }
 
 /**
- * WhatsApp message payloads are a union of a few dozen shapes. Pull out the text
- * ones and describe the rest rather than dumping raw protobuf JSON at the model.
- */
-/**
  * A chat listing's last-message preview. An encrypted edit (or other
  * encrypted content) has nothing readable, and a blank preview reads as a
  * broken or empty message (#277): it gets a marker instead. Never the
@@ -1555,6 +1565,10 @@ function chatPreviewOf(message: unknown): string | undefined {
   }
 }
 
+/**
+ * WhatsApp message payloads are a union of a few dozen shapes. Pull out the text
+ * ones and describe the rest rather than dumping raw protobuf JSON at the model.
+ */
 function previewOf(message: unknown): string | undefined {
   if (!message || typeof message !== 'object') return undefined
   const m = message as Record<string, any>

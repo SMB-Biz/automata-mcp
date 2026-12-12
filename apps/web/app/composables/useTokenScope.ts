@@ -1,5 +1,5 @@
 import { assertNever } from '#shared/connection'
-import type { ToolCategory } from '#shared/tool-category'
+import { TOOL_CATEGORIES, TOOL_CATEGORY_COPY, type ToolCategory } from '#shared/tool-category'
 
 export interface McpToolInfo {
   name: string
@@ -198,9 +198,7 @@ export function allowsSending(scope: TokenScope, kind: InstanceKind, catalogue?:
       return assertNever(kind, 'connection kind')
   }
   if (!catalogue || catalogue.length === 0) return scope.all_tools || scope.tool_names.length > 0
-  return catalogue
-    .filter(tool => tool.sends)
-    .some(tool => scope.tool_names.includes(tool.name) || (scope.all_tools && !tool.optIn))
+  return catalogue.some(tool => tool.sends && grantsTool(scope, tool))
 }
 
 /**
@@ -290,6 +288,22 @@ export function applyPreset(scope: TokenScope, preset: ToolPreset, catalogue: re
 /** Whether this scope grants `tool`: by name, or under "All actions" unless it is opt-in. */
 export function grantsTool(scope: TokenScope, tool: McpToolInfo): boolean {
   return scope.tool_names.includes(tool.name) || (scope.all_tools && !tool.optIn)
+}
+
+/**
+ * Actions grouped by their `category`, in `TOOL_CATEGORIES` order, empty groups
+ * dropped. A deprecated alias is listed only while the token names it, so it
+ * can be unticked; nobody is offered it fresh.
+ */
+export function toolsByCategory(tools: readonly McpToolInfo[], scope: TokenScope) {
+  return TOOL_CATEGORIES
+    .map((category: ToolCategory) => ({
+      category,
+      ...TOOL_CATEGORY_COPY[category],
+      tools: tools.filter(tool => (tool.category ?? 'read') === category
+        && (!tool.deprecated || scope.tool_names.includes(tool.name))),
+    }))
+    .filter(group => group.tools.length > 0)
 }
 
 function plural(n: number, noun: string): string {

@@ -18,7 +18,7 @@ export interface MediaInfo {
 export function mediaInfoOf(media: Api.TypeMessageMedia | undefined): MediaInfo | undefined {
   if (media instanceof Api.MessageMediaPhoto) {
     if (media.ttlSeconds || !(media.photo instanceof Api.Photo)) return undefined
-    const size = downloadedPhotoSize(media.photo)
+    const size = downloadablePhotoSize(media.photo)?.size
     // Only inline thumbnails: no file to fetch.
     if (size === undefined) return undefined
     return {
@@ -73,10 +73,6 @@ function downloadablePhotoSize(photo: Api.Photo): { type: string, size: number }
     if (!best || size >= best.size) best = { type: entry.type, size }
   }
   return best
-}
-
-function downloadedPhotoSize(photo: Api.Photo): number | undefined {
-  return downloadablePhotoSize(photo)?.size
 }
 
 /**

@@ -2,7 +2,7 @@ import { request as httpRequest, type IncomingMessage } from 'node:http'
 import { request as httpsRequest } from 'node:https'
 import { isIP } from 'node:net'
 import { z } from 'zod'
-import { MAX_SEND_PHOTO_BYTES, sendFileName, sniffFile } from './file-sniff'
+import { MAX_SEND_FILE_BYTES, MAX_SEND_PHOTO_BYTES, sendFileName, sniffFile } from './file-sniff'
 
 /**
  * The file a send tool puts in a message: bytes we hold, checked, never a URL
@@ -43,8 +43,6 @@ import { MAX_SEND_PHOTO_BYTES, sendFileName, sniffFile } from './file-sniff'
  * from what was asked.
  */
 
-/** Largest document sent. The base64 sits in memory and goes out as one JSON body to Evolution. */
-export const MAX_SEND_FILE_BYTES = 16 * 1024 * 1024
 
 /** Hard deadline for fetching a file URL: every hop, headers and body. */
 const FILE_FETCH_DEADLINE_MS = 30_000

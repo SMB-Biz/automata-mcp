@@ -2,21 +2,36 @@ import type { MessageKey } from './evolution-db'
 
 /**
  * One Evolution send from a WhatsApp write tool, with the checks every send
- * runs (`assertSendRecipient`: LID guard, then scope), then the send. Answers
- * with Evolution's raw body for `watchSendAck`; tools hand callers
- * `sendResult(...)` instead. Evolution's refusal is relayed with its reason, and a 200 is only
- * "queued", so the receipt is read back later (#239).
+ * runs (`assertSendRecipient`: LID guard, then scope), then the send
+ * (`postEvolutionSend`).
  */
 export async function sendWhatsApp(route: string, number: string, body: Record<string, unknown>): Promise<Record<string, unknown>> {
   const { instance, scope } = useMcpAuth()
   await assertSendRecipient(instance, scope, number)
+  return postEvolutionSend(route, number, body)
+}
+
+/**
+ * The send itself, for a caller that already ran `assertSendRecipient`
+ * (a file send checks the recipient before any download). Answers with
+ * Evolution's raw body; tools hand callers `sendResult(...)` instead.
+ * Evolution's refusal is relayed with its reason (the raw FetchError drops
+ * it), and a 200 is only "queued", so the receipt is read back later (#239).
+ */
+export async function postEvolutionSend(
+  route: string,
+  number: string,
+  body: Record<string, unknown>,
+  // Media uploads included; the default 30 s is sized for text.
+  timeout = 90_000,
+): Promise<Record<string, unknown>> {
+  const { instance } = useMcpAuth()
   let result: Record<string, unknown>
   try {
     result = await useEvolutionClient()<Record<string, unknown>>(`${route}/${encodeURIComponent(instance.name)}`, {
       method: 'POST',
       body,
-      // Media uploads included; the default 30 s is sized for text.
-      timeout: 90_000,
+      timeout,
     })
   }
   catch (error) {

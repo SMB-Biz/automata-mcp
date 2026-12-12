@@ -1,8 +1,6 @@
 <script setup lang="ts">
 import { CheckIcon, FolderIcon, MinusIcon, PlusIcon, SearchIcon, UsersIcon, XIcon } from '@lucide/vue'
 import { assertNever, connectionFamily } from '#shared/connection'
-import { TOOL_CATEGORIES, TOOL_CATEGORY_COPY } from '#shared/tool-category'
-import type { ToolCategory } from '#shared/tool-category'
 
 /**
  * The scope editor, shared by the create and edit flows so the two cannot
@@ -18,6 +16,8 @@ const props = defineProps<{
   section: ScopeSection
   /** Name, holder, expiry — shown first on the review step. */
   basics?: { label: string, value: string }[]
+  /** Whether the scope can send (`allowsSending`), decided by the flow that shows the sending step. */
+  canSend: boolean
 }>()
 const emit = defineEmits<{ goto: [step: 'basics' | 'actions' | 'reach' | 'sending'] }>()
 const scope = defineModel<TokenScope>({ required: true })
@@ -27,8 +27,6 @@ const scope = defineModel<TokenScope>({ required: true })
  * (`disclaimerToSubmit`), so nothing hidden is stored.
  */
 const disclaimer = defineModel<string | null>('disclaimer', { default: null })
-
-const canSend = computed(() => allowsSending(scope.value, props.kind, toolData.value?.tools))
 
 function toggleDisclaimer(on: boolean) {
   disclaimer.value = on ? DEFAULT_SEND_DISCLAIMER : null
@@ -103,21 +101,8 @@ const toolsLoading = loading(toolStatus)
 
 const catalogue = computed(() => toolData.value?.tools ?? [])
 
-/**
- * The Actions step's groups, in `TOOL_CATEGORIES` order, from each tool's own
- * `category`. A deprecated alias is listed only while the token names it, so it
- * can be unticked; nobody is offered it fresh.
- */
-const toolGroups = computed(() => {
-  const visible = catalogue.value.filter(tool => !tool.deprecated || scope.value.tool_names.includes(tool.name))
-  return TOOL_CATEGORIES
-    .map((category: ToolCategory) => ({
-      category,
-      ...TOOL_CATEGORY_COPY[category],
-      tools: visible.filter(tool => (tool.category ?? 'read') === category),
-    }))
-    .filter(group => group.tools.length > 0)
-})
+/** The Actions step's groups. */
+const toolGroups = computed(() => toolsByCategory(catalogue.value, scope.value))
 
 const presets = computed(() => presetsFor(catalogue.value))
 const preset = computed(() => presetOf(scope.value, catalogue.value))
@@ -149,7 +134,7 @@ function pickPreset(choice: ToolPreset) {
 function setTools(tools: McpToolInfo[], on: boolean) {
   let next = scope.value
   // Ticking under "All actions" changes nothing for an ordinary action; unticking does.
-  if (next.all_tools && tools.some(tool => !tool.optIn && !on)) next = applyPreset(next, 'custom', catalogue.value)
+  if (next.all_tools && !on && tools.some(tool => !tool.optIn)) next = applyPreset(next, 'custom', catalogue.value)
   const names = new Set(next.tool_names)
   for (const tool of tools) {
     if (next.all_tools && !tool.optIn) continue
