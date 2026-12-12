@@ -14,6 +14,8 @@ export interface McpToolInfo {
   sends?: boolean
   /** Still callable, offered only to a token that already names it. */
   deprecated?: boolean
+  /** Registered only for a token with "All tables" (`allTablesOnly` on `defineKindTool`). */
+  allTablesOnly?: boolean
 }
 
 export interface ScopedChat {
@@ -214,6 +216,80 @@ export function disclaimerToSubmit(
 ): string | null {
   if (!allowsSending(scope, kind, catalogue)) return null
   return disclaimer?.trim() || null
+}
+
+/**
+ * The starting points the Actions step offers. `custom` is what any other
+ * selection reads as; picking it keeps what is ticked.
+ *
+ * No preset ticks an opt-in action: each is granted by name, deliberately, and
+ * a preset that ticked one would grant it to everyone who took the shortcut.
+ * Opt-in names already held survive a preset change. Deprecated aliases are
+ * never ticked either — their replacements are.
+ */
+export type ToolPreset = 'read' | 'readSend' | 'all' | 'custom'
+
+/** Actions a preset or "Check all" may tick: neither opt-in nor deprecated. */
+export function isOrdinaryTool(tool: McpToolInfo): boolean {
+  return !tool.optIn && !tool.deprecated
+}
+
+function readPresetTools(catalogue: readonly McpToolInfo[]): string[] {
+  return catalogue.filter(tool => isOrdinaryTool(tool) && tool.readOnly).map(tool => tool.name)
+}
+
+/** Read, plus sending and what sending a file needs (the upload link). */
+function readSendPresetTools(catalogue: readonly McpToolInfo[]): string[] {
+  return catalogue
+    .filter(tool => isOrdinaryTool(tool) && (tool.readOnly || tool.sends || tool.category === 'send' || tool.category === 'media'))
+    .map(tool => tool.name)
+}
+
+/** Which presets this catalogue has: "Read and send" only where something sends. */
+export function presetsFor(catalogue: readonly McpToolInfo[]): ToolPreset[] {
+  return catalogue.some(tool => tool.sends)
+    ? ['read', 'readSend', 'all', 'custom']
+    : ['read', 'all', 'custom']
+}
+
+/** The preset a scope matches, else `custom`. */
+export function presetOf(scope: TokenScope, catalogue: readonly McpToolInfo[]): ToolPreset {
+  if (scope.all_tools) return 'all'
+  const optIn = new Set(catalogue.filter(tool => tool.optIn).map(tool => tool.name))
+  const held = new Set(scope.tool_names.filter(name => !optIn.has(name)))
+  const same = (names: string[]) => names.length === held.size && names.every(name => held.has(name))
+  if (same(readPresetTools(catalogue))) return 'read'
+  if (presetsFor(catalogue).includes('readSend') && same(readSendPresetTools(catalogue))) return 'readSend'
+  return 'custom'
+}
+
+/**
+ * The scope with `preset` applied to its actions; chats and tables untouched.
+ * `custom` from "All actions" ticks every ordinary action, so switching to it
+ * starts from what the token had rather than from nothing.
+ */
+export function applyPreset(scope: TokenScope, preset: ToolPreset, catalogue: readonly McpToolInfo[]): TokenScope {
+  const optIn = new Set(catalogue.filter(tool => tool.optIn).map(tool => tool.name))
+  const heldOptIn = scope.tool_names.filter(name => optIn.has(name))
+  switch (preset) {
+    case 'all':
+      return { ...scope, all_tools: true, tool_names: heldOptIn }
+    case 'read':
+      return { ...scope, all_tools: false, tool_names: [...readPresetTools(catalogue), ...heldOptIn] }
+    case 'readSend':
+      return { ...scope, all_tools: false, tool_names: [...readSendPresetTools(catalogue), ...heldOptIn] }
+    case 'custom':
+      return scope.all_tools
+        ? { ...scope, all_tools: false, tool_names: [...catalogue.filter(isOrdinaryTool).map(tool => tool.name), ...heldOptIn] }
+        : scope
+    default:
+      return assertNever(preset, 'tool preset')
+  }
+}
+
+/** Whether this scope grants `tool`: by name, or under "All actions" unless it is opt-in. */
+export function grantsTool(scope: TokenScope, tool: McpToolInfo): boolean {
+  return scope.tool_names.includes(tool.name) || (scope.all_tools && !tool.optIn)
 }
 
 function plural(n: number, noun: string): string {
