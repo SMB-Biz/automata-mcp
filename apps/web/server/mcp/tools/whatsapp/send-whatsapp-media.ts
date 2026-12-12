@@ -18,6 +18,7 @@ export default defineKindTool({
   name: 'send-whatsapp-media',
   kind: 'whatsapp',
   category: 'send',
+  summary: 'Sends up to 5 photos or documents.',
   sends: true,
   title: 'Send WhatsApp photos or files',
   expensive: true,

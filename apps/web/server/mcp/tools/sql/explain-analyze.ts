@@ -19,6 +19,7 @@ export default defineKindTool({
   name: 'explain-analyze',
   kind: ['postgres'],
   category: 'diagnose',
+  summary: 'Runs a read query to measure where its time goes.',
   group: 'sql',
   optIn: true,
   expensive: true,

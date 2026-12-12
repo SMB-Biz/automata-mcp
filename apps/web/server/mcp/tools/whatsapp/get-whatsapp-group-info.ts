@@ -22,6 +22,7 @@ export default defineKindTool({
   name: 'get-whatsapp-group-info',
   kind: 'whatsapp',
   category: 'read',
+  summary: 'Lists a group\'s members, for @mentions.',
   title: 'Get WhatsApp group info',
   expensive: args => args?.details === true,
   description:

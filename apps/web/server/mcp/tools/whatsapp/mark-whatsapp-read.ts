@@ -11,6 +11,7 @@ export default defineKindTool({
   name: 'mark-whatsapp-read',
   kind: 'whatsapp',
   category: 'send',
+  summary: 'Marks received messages read; the sender may see blue ticks.',
   title: 'Mark WhatsApp messages read',
   optIn: true,
   description:

@@ -11,6 +11,7 @@ export default defineKindTool({
   name: 'analyze-db-health',
   kind: ['postgres'],
   category: 'diagnose',
+  summary: 'Checks for invalid or unused indexes, wraparound risk, full sequences and cache hit rate.',
   group: 'sql',
   title: 'Check database health',
   description:

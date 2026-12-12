@@ -17,6 +17,7 @@ export default defineKindTool({
   name: 'send-telegram-media',
   kind: 'telegram',
   category: 'send',
+  summary: 'Sends up to 5 photos or documents.',
   sends: true,
   title: 'Send Telegram photos or files',
   expensive: true,

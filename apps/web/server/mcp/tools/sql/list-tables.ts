@@ -9,6 +9,7 @@ export default defineKindTool({
   name: 'list-tables',
   kind: ['postgres'],
   category: 'read',
+  summary: 'Lists the tables this token can reach.',
   group: 'sql',
   title: 'List database tables',
   description:

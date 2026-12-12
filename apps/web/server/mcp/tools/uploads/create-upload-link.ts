@@ -11,6 +11,7 @@ export default defineKindTool({
   kind: ['whatsapp', 'telegram'],
   group: 'uploads',
   category: 'media',
+  summary: 'Makes a one-time link for uploading a file to send.',
   title: 'Create file upload link',
   description:
     'Get a one-time link to upload a file that a send tool will then send, instead of passing the file as base64. '

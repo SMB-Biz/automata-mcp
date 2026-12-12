@@ -8,6 +8,7 @@ export default defineKindTool({
   name: 'search-telegram-messages',
   kind: 'telegram',
   category: 'search',
+  summary: 'Finds messages by what they say.',
   // A read of the account's newest messages, then its search index: the
   // per-connection budget in mcp-rate-limit.ts.
   expensive: true,

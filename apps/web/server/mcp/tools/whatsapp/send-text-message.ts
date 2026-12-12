@@ -29,6 +29,7 @@ export default defineKindTool({
   name: 'send-text-message',
   kind: 'whatsapp',
   category: 'send',
+  summary: 'Sends a text message, with @mentions in groups.',
   sends: true,
   title: 'Send WhatsApp message',
   description:

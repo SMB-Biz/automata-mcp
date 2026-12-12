@@ -52,6 +52,7 @@ export default defineKindTool({
   name: 'forward-whatsapp-message',
   kind: 'whatsapp',
   category: 'send',
+  summary: 'Forwards a message, media included, to another chat.',
   sends: true,
   title: 'Forward WhatsApp message',
   description:

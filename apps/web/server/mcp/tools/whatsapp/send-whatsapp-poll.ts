@@ -12,6 +12,7 @@ export default defineKindTool({
   name: 'send-whatsapp-poll',
   kind: 'whatsapp',
   category: 'send',
+  summary: 'Sends a poll.',
   sends: true,
   title: 'Send WhatsApp poll',
   description:

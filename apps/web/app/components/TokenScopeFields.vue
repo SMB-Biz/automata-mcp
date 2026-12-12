@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { CheckIcon, FolderIcon, MinusIcon, PlusIcon, SearchIcon, UsersIcon, XIcon } from '@lucide/vue'
+import { CheckIcon, FolderIcon, InfoIcon, MinusIcon, PlusIcon, SearchIcon, UsersIcon, XIcon } from '@lucide/vue'
 import { assertNever, connectionFamily } from '#shared/connection'
 
 /**
@@ -365,72 +365,86 @@ async function addByNumber() {
           </Label>
         </RadioGroup>
 
-        <div
-          v-for="group in toolGroups"
-          :key="group.category"
-          class="space-y-2 rounded-md border p-3"
-        >
-          <div class="flex items-start gap-3">
-            <Checkbox
-              v-if="group.tools.some(isOrdinaryTool)"
-              :id="`group-${group.category}`"
-              :model-value="groupState(group.tools)"
-              class="mt-0.5"
-              @update:model-value="setTools(group.tools.filter(isOrdinaryTool), $event === true)"
-            >
-              <template #default="{ state }">
-                <MinusIcon v-if="state === 'indeterminate'" class="size-3.5" />
-                <CheckIcon v-else class="size-3.5" />
-              </template>
-            </Checkbox>
-            <span v-else class="size-4 shrink-0" />
-            <div class="min-w-0 flex-1">
-              <Label :for="`group-${group.category}`" class="text-sm font-medium">{{ group.title }}</Label>
-              <p class="text-xs text-muted-foreground">
-                {{ group.blurb }}
-              </p>
-            </div>
-          </div>
-
+        <TooltipProvider :delay-duration="150">
           <div
-            v-for="tool in group.tools"
-            :key="tool.name"
-            class="flex items-start gap-3 pl-7"
+            v-for="group in toolGroups"
+            :key="group.category"
+            class="space-y-2 rounded-md border p-3"
           >
-            <Checkbox
-              :id="`tool-${tool.name}`"
-              :model-value="grantsTool(scope, tool)"
-              class="mt-0.5"
-              @update:model-value="setTools([tool], $event === true)"
-            />
-            <div class="min-w-0 flex-1">
-              <Label :for="`tool-${tool.name}`" class="flex flex-wrap items-center gap-1.5 font-normal">
-                {{ tool.title }}
-                <Badge :variant="tool.readOnly ? 'secondary' : 'outline'" class="text-[10px]">
-                  {{ tool.readOnly ? 'read' : 'write' }}
-                </Badge>
-                <Badge v-if="tool.optIn" variant="outline" class="border-dashed text-[10px]">
-                  opt-in
-                </Badge>
-              </Label>
-              <p class="mt-0.5 line-clamp-2 text-xs text-muted-foreground">
-                {{ tool.description }}
-              </p>
-              <p v-if="tool.optIn" class="mt-0.5 text-xs text-muted-foreground">
-                Not included in "Everything": granted only when ticked here.
-              </p>
-              <p v-if="tool.deprecated" class="mt-0.5 text-xs text-muted-foreground">
-                An older name kept so existing connectors keep working. Untick once nothing uses it.
-              </p>
-              <p
-                v-if="tool.allTablesOnly && !scope.all_tables && grantsTool(scope, tool)"
-                class="mt-0.5 text-xs text-amber-700 dark:text-amber-400"
+            <div class="flex items-start gap-3">
+              <Checkbox
+                v-if="group.tools.some(isOrdinaryTool)"
+                :id="`group-${group.category}`"
+                :model-value="groupState(group.tools)"
+                class="mt-0.5"
+                @update:model-value="setTools(group.tools.filter(isOrdinaryTool), $event === true)"
               >
-                Needs “All tables”: unavailable while this token is limited to selected tables.
-              </p>
+                <template #default="{ state }">
+                  <MinusIcon v-if="state === 'indeterminate'" class="size-3.5" />
+                  <CheckIcon v-else class="size-3.5" />
+                </template>
+              </Checkbox>
+              <span v-else class="size-4 shrink-0" />
+              <div class="min-w-0 flex-1">
+                <Label :for="`group-${group.category}`" class="text-sm font-medium">{{ group.title }}</Label>
+                <p class="text-xs text-muted-foreground">
+                  {{ group.blurb }}
+                </p>
+              </div>
+            </div>
+
+            <div
+              v-for="tool in group.tools"
+              :key="tool.name"
+              class="flex items-start gap-3 pl-7"
+            >
+              <Checkbox
+                :id="`tool-${tool.name}`"
+                :model-value="grantsTool(scope, tool)"
+                class="mt-0.5"
+                @update:model-value="setTools([tool], $event === true)"
+              />
+              <div class="min-w-0 flex-1">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <Label :for="`tool-${tool.name}`" class="font-normal">{{ tool.title }}</Label>
+                  <Badge :variant="tool.readOnly ? 'secondary' : 'outline'" class="text-[10px]">
+                    {{ tool.readOnly ? 'read' : 'write' }}
+                  </Badge>
+                  <Badge v-if="tool.optIn" variant="outline" class="border-dashed text-[10px]">
+                    opt-in
+                  </Badge>
+                  <!-- Outside the label, so asking what it does never ticks it. -->
+                  <Tooltip>
+                    <TooltipTrigger as-child>
+                      <button
+                        type="button"
+                        class="rounded-full text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        :aria-label="`What ${tool.title} does`"
+                      >
+                        <InfoIcon class="size-3.5" />
+                      </button>
+                    </TooltipTrigger>
+                    <TooltipContent side="top" class="max-w-64 space-y-1 text-left">
+                      <p>{{ tool.summary ?? tool.title }}</p>
+                      <p v-if="tool.optIn" class="opacity-70">
+                        Not included in "Everything": granted only when ticked here.
+                      </p>
+                      <p v-if="tool.deprecated" class="opacity-70">
+                        An older name kept so existing connectors keep working. Untick once nothing uses it.
+                      </p>
+                    </TooltipContent>
+                  </Tooltip>
+                </div>
+                <p
+                  v-if="tool.allTablesOnly && !scope.all_tables && grantsTool(scope, tool)"
+                  class="mt-0.5 text-xs text-amber-700 dark:text-amber-400"
+                >
+                  Needs “All tables”: unavailable while this token is limited to selected tables.
+                </p>
+              </div>
             </div>
           </div>
-        </div>
+        </TooltipProvider>
       </template>
     </section>
 

@@ -21,6 +21,7 @@ export default defineKindTool({
   name: 'read-telegram-messages',
   kind: 'telegram',
   category: 'read',
+  summary: 'Reads messages in one chat.',
   title: 'Read Telegram messages',
   description:
     'Read one page of synced messages from one Telegram chat, newest first. Takes the '

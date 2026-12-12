@@ -16,6 +16,7 @@ export default defineKindTool({
   name: 'send-telegram-message',
   kind: 'telegram',
   category: 'send',
+  summary: 'Sends a text message.',
   sends: true,
   title: 'Send Telegram message',
   description:

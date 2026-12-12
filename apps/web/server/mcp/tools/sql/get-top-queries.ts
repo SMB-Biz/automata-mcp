@@ -14,6 +14,7 @@ export default defineKindTool({
   name: 'get-top-queries',
   kind: ['postgres'],
   category: 'diagnose',
+  summary: 'Lists the slowest or busiest queries the database has run.',
   group: 'sql',
   allTablesOnly: true,
   title: 'Find the slowest queries',

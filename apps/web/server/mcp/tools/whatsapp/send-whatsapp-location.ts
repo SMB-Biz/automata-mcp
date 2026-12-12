@@ -9,6 +9,7 @@ export default defineKindTool({
   name: 'send-whatsapp-location',
   kind: 'whatsapp',
   category: 'send',
+  summary: 'Sends a map pin.',
   sends: true,
   title: 'Send WhatsApp location',
   description:

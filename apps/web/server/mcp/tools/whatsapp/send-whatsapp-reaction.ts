@@ -24,6 +24,7 @@ export default defineKindTool({
   name: 'send-whatsapp-reaction',
   kind: 'whatsapp',
   category: 'send',
+  summary: 'Reacts to a message with an emoji, or removes a reaction.',
   title: 'React to WhatsApp message',
   description:
     'React to a WhatsApp message with an emoji, as the connected account. Pass the chat `jid` and the '

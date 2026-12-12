@@ -12,6 +12,7 @@ export default defineKindTool({
   name: 'list-emails',
   kind: 'imap',
   category: 'read',
+  summary: 'Lists emails in a folder, newest first.',
   title: 'List emails',
   description:
     'List one page of emails, newest first: sender, recipients, subject, date, read state and '

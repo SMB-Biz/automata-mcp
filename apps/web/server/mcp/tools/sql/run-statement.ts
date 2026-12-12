@@ -14,6 +14,7 @@ export default defineKindTool({
   name: 'run-statement',
   kind: ['postgres'],
   category: 'write',
+  summary: 'Runs one INSERT, UPDATE, DELETE or MERGE.',
   group: 'sql',
   title: 'Run a data-modifying SQL statement',
   description:

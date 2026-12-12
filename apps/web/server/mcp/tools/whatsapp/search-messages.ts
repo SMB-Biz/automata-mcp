@@ -17,6 +17,7 @@ export default defineKindTool({
   name: 'search-messages',
   kind: 'whatsapp',
   category: 'search',
+  summary: 'Finds messages by what they say.',
   // A scan over the account's messages: the per-connection budget in mcp-rate-limit.ts.
   expensive: true,
   // No `messageDatabaseConfigured()` half any more. Both read paths need the

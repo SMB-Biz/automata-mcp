@@ -13,6 +13,7 @@ export default defineKindTool({
   name: 'send-whatsapp-image',
   kind: 'whatsapp',
   category: 'send',
+  summary: 'Sends one photo. Replaced by Send WhatsApp photos or files.',
   sends: true,
   deprecated: true,
   title: 'Send WhatsApp image (deprecated)',

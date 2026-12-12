@@ -14,6 +14,7 @@ export default defineKindTool({
   name: 'get-whatsapp-profile-picture',
   kind: 'whatsapp',
   category: 'read',
+  summary: 'Fetches a person\'s or group\'s profile picture.',
   title: 'Get WhatsApp profile picture',
   description:
     'Return the current profile picture of a person or group as an image. Pass a chat `jid` exactly as '

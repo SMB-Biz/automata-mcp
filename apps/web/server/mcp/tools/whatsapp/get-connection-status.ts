@@ -15,6 +15,7 @@ export default defineKindTool({
   name: 'get-connection-status',
   kind: 'whatsapp',
   category: 'status',
+  summary: 'Checks the account is connected and still receiving.',
   title: 'Check WhatsApp connection',
   description:
     'Report whether the connected WhatsApp account is currently online, along with '

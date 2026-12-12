@@ -281,7 +281,7 @@ TOTP secret = plain column, same trade as `instances` credentials. Recovery code
 
 Built on `@nuxtjs/mcp-toolkit` (**pinned to 0.19.0**). Auto-imports `defineMcpHandler` / `defineMcpTool`, configures server via `mcp` key in `nuxt.config.ts`.
 
-**Adding tool:** drop file in `apps/web/server/mcp/tools/<group>/` — discovery automatic + recursive, no registration — define with `defineKindTool` from `server/utils/mcp-kind-tool.ts`, never `defineMcpTool` directly. Every tool: explicit `name`, `title` (shown in client UI), `description` written for model, accurate `readOnlyHint` / `destructiveHint`. Copy `whatsapp/get-connection-status.ts` (read) or `sql/run-statement.ts` (write).
+**Adding tool:** drop file in `apps/web/server/mcp/tools/<group>/` — discovery automatic + recursive, no registration — define with `defineKindTool` from `server/utils/mcp-kind-tool.ts`, never `defineMcpTool` directly. Every tool: explicit `name`, `title` (shown in client UI), `description` written for model, `summary` (one plain sentence for people, no argument names or backticks — token setup's info tooltip; required, so a tool without one fails typecheck), accurate `readOnlyHint` / `destructiveHint`. Copy `whatsapp/get-connection-status.ts` (read) or `sql/run-statement.ts` (write).
 
 **Every tool gated on kind and scope.** `isToolAllowed(event, name, kind)` checks both, both fail closed. Kind half not decoration: Postgres token minted with `all_tools` would otherwise register `send-text-message`, whose handler calls `useEvolutionClient()` on row with no Evolution credentials. Which tools *exist* = property of connection; which token may call = property of token; only order that composes.
 

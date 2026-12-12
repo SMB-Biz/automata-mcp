@@ -10,6 +10,8 @@ export interface McpToolInfo {
   optIn?: boolean
   /** Which group the setup screens list it in (`category` on `defineKindTool`). */
   category?: ToolCategory
+  /** One plain sentence for people (`summary` on `defineKindTool`); `description` is the model's. */
+  summary?: string
   /** Delivers a message and applies the send disclaimer (`sends` on `defineKindTool`). */
   sends?: boolean
   /** Still callable, offered only to a token that already names it. */

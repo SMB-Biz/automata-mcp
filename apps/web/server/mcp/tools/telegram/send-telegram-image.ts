@@ -16,6 +16,7 @@ export default defineKindTool({
   name: 'send-telegram-image',
   kind: 'telegram',
   category: 'send',
+  summary: 'Sends one photo. Replaced by Send Telegram photos or files.',
   sends: true,
   deprecated: true,
   title: 'Send Telegram image (deprecated)',

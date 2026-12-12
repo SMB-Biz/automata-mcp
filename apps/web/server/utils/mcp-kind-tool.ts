@@ -94,6 +94,8 @@ export function isOptInTool(name: string): boolean {
  *   working, hidden from the setup screens unless a token already grants it.
  */
 const TOOL_CATEGORY = new Map<string, ToolCategory>()
+/** One plain sentence for the people setting up a token; `description` is the model's. */
+const TOOL_SUMMARY = new Map<string, string>()
 const TOOL_SENDS = new Set<string>()
 const TOOL_DEPRECATED = new Set<string>()
 /** Registered only for tokens that reach every table. See `allTablesOnly`. */
@@ -101,6 +103,7 @@ const TOOL_ALL_TABLES = new Set<string>()
 
 export interface ToolListing {
   category?: ToolCategory
+  summary?: string
   sends: boolean
   deprecated: boolean
   allTablesOnly: boolean
@@ -110,6 +113,7 @@ export interface ToolListing {
 export function toolListing(name: string): ToolListing {
   return {
     category: TOOL_CATEGORY.get(name),
+    summary: TOOL_SUMMARY.get(name),
     sends: TOOL_SENDS.has(name),
     deprecated: TOOL_DEPRECATED.has(name),
     allTablesOnly: TOOL_ALL_TABLES.has(name),
@@ -210,6 +214,12 @@ export function defineKindTool<
     optIn?: true
     /** Where the token setup screens list it. See `TOOL_CATEGORY`. */
     category: ToolCategory
+    /**
+     * What the tool does, in one short sentence for the person setting up a
+     * token (shown in a tooltip). Plain words: no argument names, no backticks
+     * — `description` is written for the model and carries those.
+     */
+    summary: string
     /** Delivers a message and applies the send disclaimer. See `TOOL_SENDS`. */
     sends?: true
     /** Callable, hidden from new scopes. See `TOOL_DEPRECATED`. */
@@ -223,13 +233,14 @@ export function defineKindTool<
     allTablesOnly?: true
   },
 ): ToolDefinition<InputSchema, OutputSchema> {
-  const { kind, group, available, expensive, optIn, category, sends, deprecated, allTablesOnly, ...rest } = definition
+  const { kind, group, available, expensive, optIn, category, summary, sends, deprecated, allTablesOnly, ...rest } = definition
   const kinds: readonly InstanceKind[] = Array.isArray(kind) ? kind : [kind as InstanceKind]
 
   TOOL_KINDS.set(rest.name, kinds)
   if (expensive) TOOL_COST.set(rest.name, expensive)
   if (optIn) TOOL_OPT_IN.add(rest.name)
   TOOL_CATEGORY.set(rest.name, category)
+  TOOL_SUMMARY.set(rest.name, summary)
   if (sends) TOOL_SENDS.add(rest.name)
   if (deprecated) TOOL_DEPRECATED.add(rest.name)
   if (allTablesOnly) TOOL_ALL_TABLES.add(rest.name)

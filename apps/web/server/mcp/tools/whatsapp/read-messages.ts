@@ -32,6 +32,7 @@ export default defineKindTool({
   name: 'read-messages',
   kind: 'whatsapp',
   category: 'read',
+  summary: 'Reads messages in one chat.',
   title: 'Read WhatsApp messages',
   description:
     'Read one page of messages from one WhatsApp conversation, newest first. '
