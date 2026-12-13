@@ -30,18 +30,21 @@
    never), what it may do, which chats, folders or tables it reaches, the send
    disclaimer (when it can send), then a review of all of it.
 5. Add it to your AI assistant. The dialog shown when a token is created, and
-   the **How to connect** dialog, have a tab per assistant: **Claude** (Claude.ai
+   the **How to connect** dialog, have a pill per assistant: **Claude** (Claude.ai
    and Desktop: Settings → Customize → Connectors → Add → Add custom connector,
    the connection's `/mcp/<connection id>` URL, No sign-in, and an
    `Authorization: Bearer <token>` request header, or the token URL where
-   Request headers isn't offered yet; Claude Code: `claude mcp add --transport
-   http <name> <app-url>/mcp/<connection id> --header "Authorization: Bearer
-   <token>"`), **Grok Bot** and
-   **Meta Muse** (asked in a chat; the token goes into their secure key prompt,
-   sent as `Authorization: Bearer`), **ChatGPT** (Settings → Plugins → Browse Directory →
-   Add → Add Custom MCP Server, the token URL, No authentication), and **Other** (`Authorization:
-   Bearer` header first, then the token URL, the MCP Inspector). The browser remembers
-   the last tab picked, so the next token opens on it.
+   Request headers isn't offered yet), **Grok Bot** and **Meta Muse** (asked in
+   a chat; the token goes into their secure key prompt, sent as
+   `Authorization: Bearer`), **OpenAI Dots** (a ChatGPT plugin: Settings →
+   Plugins → Browse Directory → Add → Add Custom MCP Server, the token URL, No
+   authentication), **Claude Code** (`claude mcp add --transport http <name>
+   <app-url>/mcp/<connection id> --header "Authorization: Bearer <token>"`),
+   **Grok Build / Cursor** (`grok mcp add` with the same arguments, or an
+   `mcpServers` entry in `~/.cursor/mcp.json`, which Grok Build reads too) and
+   **Other** (`Authorization: Bearer` header first, then the token URL, the MCP
+   Inspector). The browser remembers the last pill picked, so the next token
+   opens on it.
    The header URL carries the connection id because Claude refuses to add a
    second connector with a URL it already has — with one shared `/mcp`, only one
    Automata connection fit in a Claude account. The token must be bound to the
