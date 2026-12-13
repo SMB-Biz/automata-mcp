@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { CheckIcon } from '@lucide/vue'
+import { CheckIcon, ShieldCheckIcon } from '@lucide/vue'
 import { TELEGRAM_FULL_HISTORY_DAYS, TELEGRAM_HISTORY_MESSAGES_PER_CHAT, TELEGRAM_RECENT_HISTORY_DAYS } from '#shared/history'
 import { FREE_TOOL_CALLS_PER_WEEK, PRO_PRICE_USD } from '#shared/plan-copy'
 
@@ -171,13 +171,22 @@ async function submit() {
       * Subject to generous rate limits. Rate limits are to protect our servers from abuse.
     </p>
 
-    <div class="mt-4 rounded-lg border border-dashed p-6 text-sm">
-      <div class="flex items-baseline justify-between gap-2">
-        <h2 class="font-heading text-base font-semibold">
-          Self-hosted
-        </h2>
+    <div class="mt-4 rounded-lg border border-dashed bg-muted/40 p-6 text-sm">
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center gap-2">
+          <h2 class="font-heading text-base font-semibold">
+            Self-hosted
+          </h2>
+          <Badge>
+            <ShieldCheckIcon />
+            Max privacy
+          </Badge>
+        </div>
         <span class="font-medium">Free, open source</span>
       </div>
+      <p class="mt-2 font-medium">
+        The hosted plans store your data on our servers. Own your data by self-hosting.
+      </p>
       <p class="mt-1 text-muted-foreground">
         Run Automata on your own infrastructure with no plan limits.
         Get the code on
