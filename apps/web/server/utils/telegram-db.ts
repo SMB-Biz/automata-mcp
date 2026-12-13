@@ -622,6 +622,12 @@ export interface TelegramPageOptions {
   topicId?: number
   includeDeleted: boolean
   includeService: boolean
+  /**
+   * Only messages strictly after this one in `(date, message_id)` order,
+   * **oldest first**, no counts (#273's cursor; `page` is then ignored). An
+   * edit keeps its place (Telegram edits in place), so it is not returned again.
+   */
+  after?: { ts: number, id: string }
 }
 
 interface MessageDbRow {
@@ -668,6 +674,8 @@ export async function listTelegramMessagesPage(
   total?: number
   totalAtLeast?: true
   excluded?: { deleted: number, service: number, atLeast?: true }
+  /** The newest message on this page, for the read cursor. */
+  newest?: { ts: number, id: string }
 }> {
   assertTelegramChatId(options.chatId)
   const { query } = await telegramDbFor(instance)
@@ -690,7 +698,8 @@ export async function listTelegramMessagesPage(
   // rides on it — `COUNT(*) OVER ()` made Postgres read every row of the window
   // before returning any, and a 300k-message chat ran the whole page past the
   // statement timeout (production, Nov 2026).
-  const skip = (options.page - 1) * options.limit
+  const after = options.after
+  const skip = after ? 0 : (options.page - 1) * options.limit
   const rows = await guarded('read messages', () => query(sql => sql<MessageDbRow[]>`
     SELECT m.chat_id::text AS chat_id, c.title AS chat_title,
            m.message_id::text AS message_id, m.sender_id::text AS sender_id, m.from_me, m.date, m.edit_date,
@@ -705,11 +714,17 @@ export async function listTelegramMessagesPage(
       ${window(sql)}
       ${options.includeDeleted ? sql`` : sql`AND m.deleted_at IS NULL`}
       ${options.includeService ? sql`` : sql`AND m.service_action IS NULL`}
+      ${after ? sql`AND (m.date, m.message_id) > (to_timestamp(${after.ts}), ${after.id}::bigint)` : sql``}
     -- The tiebreaker puts a row sharing a timestamp on exactly one page.
-    ORDER BY m.date DESC, m.message_id DESC
+    ORDER BY ${after ? sql`m.date ASC, m.message_id ASC` : sql`m.date DESC, m.message_id DESC`}
     LIMIT ${options.limit + 1} OFFSET ${skip}`))
   const hasMore = rows.length > options.limit
   const page = rows.slice(0, options.limit)
+  const newestRow = after ? page[page.length - 1] : page[0]
+  const newest = newestRow ? { ts: Math.floor(newestRow.date.getTime() / 1000), id: newestRow.message_id } : undefined
+
+  // Forward from a cursor: a poll, not a range — no counts.
+  if (after) return { messages: page.map(toMessage), hasMore, ...(newest && { newest }) }
 
   // Nothing to count on the last page when nothing is excluded: the total is
   // free and both excluded counts are zero.
@@ -741,6 +756,7 @@ export async function listTelegramMessagesPage(
   return {
     messages: page.map(toMessage),
     hasMore,
+    ...(newest && { newest }),
     ...(total !== undefined && { total }),
     ...(hasMore && counts !== undefined && !wholeWindow && { totalAtLeast: true as const }),
     ...(counts !== undefined && {

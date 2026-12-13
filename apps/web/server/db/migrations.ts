@@ -1100,4 +1100,32 @@ export const APP_MIGRATIONS: AppMigration[] = [
         ADD COLUMN requested_at timestamptz;
     `,
   },
+  {
+    name: '0036_send_uploads',
+    sql: /* sql */ `
+      -- Upload links (send-uploads.ts): a slot a file is posted to, then
+      -- claimed once by a send tool of the token that minted it. The link's
+      -- secret is stored as SHA-256 only. Rows go an hour past expiry
+      -- (uploads:prune); bytes are cleared as soon as a send claims them.
+      -- CASCADE both ways: a slot means nothing without its token or
+      -- connection, and holds no outside resource that deleteInstance must
+      -- release first.
+      CREATE TABLE app.send_uploads (
+        id          text PRIMARY KEY DEFAULT gen_random_uuid()::text,
+        token_id    text NOT NULL REFERENCES app.mcp_tokens (id) ON DELETE CASCADE,
+        instance    text NOT NULL REFERENCES app.instances (id) ON DELETE CASCADE,
+        secret_hash text NOT NULL CHECK (length(secret_hash) = 64),
+        created     timestamptz NOT NULL DEFAULT now(),
+        expires_at  timestamptz NOT NULL,
+        uploaded_at timestamptz,
+        used_at     timestamptz,
+        file_name   text,
+        size        integer,
+        bytes       bytea
+      );
+      CREATE INDEX send_uploads_open_idx ON app.send_uploads (token_id) WHERE used_at IS NULL;
+      CREATE INDEX send_uploads_instance_idx ON app.send_uploads (instance);
+      CREATE INDEX send_uploads_expires_idx ON app.send_uploads (expires_at);
+    `,
+  },
 ]

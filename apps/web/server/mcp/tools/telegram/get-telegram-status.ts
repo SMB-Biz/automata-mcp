@@ -1,6 +1,8 @@
 export default defineKindTool({
   name: 'get-telegram-status',
   kind: 'telegram',
+  category: 'status',
+  summary: 'Checks the account is linked and connected.',
   title: 'Check Telegram connection',
   description:
     'Report whether the connected Telegram account is online, which account it is '

@@ -14,6 +14,8 @@ export default defineKindTool({
   // file cannot silently detach it from the token scopes that reference it.
   name: 'get-connection-status',
   kind: 'whatsapp',
+  category: 'status',
+  summary: 'Checks the account is connected and still receiving.',
   title: 'Check WhatsApp connection',
   description:
     'Report whether the connected WhatsApp account is currently online, along with '

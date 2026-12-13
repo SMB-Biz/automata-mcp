@@ -1,3 +1,4 @@
+import { assertNever } from '#shared/connection'
 import type { AppInstance } from './app-db'
 import type { EvolutionClient } from './evolution'
 import type { MentionDirectory } from './mentions'
@@ -310,7 +311,7 @@ async function walkFindChats(instance: AppInstance, window: { limit: number, off
         lastMessageAt: isoFromEpochSeconds(row.lastMessage?.messageTimestamp),
         // Unwrapped for the same reason the read path is: an album item or an
         // edited caption previews as blank otherwise.
-        lastMessagePreview: previewOf(classifyContent(row.lastMessage?.message).payload),
+        lastMessagePreview: chatPreviewOf(row.lastMessage?.message),
       })
     }
 
@@ -458,7 +459,7 @@ async function withPreviews(instance: AppInstance, chats: ListedChat[]): Promise
     const payload = payloads.get(lastRowId)
     return payload === undefined
       ? chat
-      : { ...chat, lastMessagePreview: previewOf(classifyContent(payload).payload) }
+      : { ...chat, lastMessagePreview: chatPreviewOf(payload) }
   })
 }
 
@@ -647,6 +648,8 @@ export interface MessageQuery {
    * out; see `read-messages`.
    */
   includeReactions?: boolean
+  /** Only messages strictly after this one, oldest first (`listMessagesPage`'s `after`). */
+  after?: { ts: number, id: string }
 }
 
 /**
@@ -672,6 +675,12 @@ export interface MessagePage {
    * never reported as complete.
    */
   hasMore: boolean
+  /**
+   * The newest stored row this page covered, control records included (they
+   * are read and dropped every time otherwise), for the read cursor (#273).
+   * Absent when the page is empty.
+   */
+  newest?: { ts: number, id: string }
   /**
    * Distinct messages in the range, counted over the same deduplicated set the
    * page was cut from — so it counts the range asked for, not the chat, and not
@@ -718,7 +727,7 @@ export async function listMessages(
   chat: readonly [string, ...string[]],
   query: MessageQuery = {},
 ): Promise<MessagePage> {
-  const { limit = 50, page = 1, since, until, includeReactions = true } = query
+  const { limit = 50, page = 1, since, until, includeReactions = true, after } = query
 
   const { records, hasMore, total } = await listMessagesPage(instance, {
     jids: chat,
@@ -727,7 +736,13 @@ export async function listMessages(
     since,
     until,
     includeReactions,
+    after,
   })
+  // Newest first, or oldest first after a cursor.
+  const newestRow = after ? records[records.length - 1] : records[0]
+  const newest = newestRow?.key?.id && typeof newestRow.messageTimestamp === 'number'
+    ? { ts: newestRow.messageTimestamp, id: newestRow.key.id }
+    : undefined
 
   // What is in the payload at all, which the SQL cannot ask: see
   // `classifyContent`. The reaction filter has no second layer here — the query
@@ -789,6 +804,7 @@ export async function listMessages(
     // the conversation. Deliberately not computed from `total` either, exact
     // though that now is; see `MessagePage`.
     hasMore,
+    ...(newest && { newest }),
     total,
     protocolMessagesExcluded,
   }
@@ -1234,6 +1250,29 @@ interface NormalizedMessage {
 }
 
 /**
+ * A row's `type` as read-messages reports it: the stored type, or, for a
+ * wrapped row (an edit, an album item), the type of what it wraps. Search
+ * calls this so the same message never carries two types (#282).
+ */
+export function messageTypeOf(message: unknown, messageType?: string): string | undefined {
+  return classifyContent(message, messageType).type ?? undefined
+}
+
+/**
+ * The text of a plain text message (`conversation` / `extendedTextMessage`),
+ * after the same unwrapping read-messages does — an edit forwards its new
+ * text. Undefined for anything else: media, control records, encrypted edits.
+ */
+export function plainTextOf(message: unknown): string | undefined {
+  const content = classifyContent(message)
+  if (content.noise || content.unreadable || !content.payload) return undefined
+  const { conversation, extendedTextMessage } = content.payload
+  if (typeof conversation === 'string' && conversation !== '') return conversation
+  if (typeof extendedTextMessage?.text === 'string' && extendedTextMessage.text !== '') return extendedTextMessage.text
+  return undefined
+}
+
+/**
  * What is actually in a message payload, once the wrappers are off.
  *
  * Three types arrive with nothing readable at the level the extractors look at,
@@ -1508,6 +1547,22 @@ function isoFromEpochSeconds(value: number | string | undefined | null): string 
   const seconds = Number(value)
   if (!Number.isFinite(seconds) || seconds <= 0) return undefined
   return new Date(seconds * 1000).toISOString()
+}
+
+/**
+ * A chat listing's last-message preview. An encrypted edit (or other
+ * encrypted content) has nothing readable, and a blank preview reads as a
+ * broken or empty message (#277): it gets a marker instead. Never the
+ * pre-edit text — that is not what the message says now.
+ */
+function chatPreviewOf(message: unknown): string | undefined {
+  const content = classifyContent(message)
+  switch (content.unreadable) {
+    case 'encrypted-edit': return '[edited message]'
+    case 'encrypted-content': return '[encrypted message]'
+    case undefined: return previewOf(content.payload)
+    default: return assertNever(content.unreadable)
+  }
 }
 
 /**

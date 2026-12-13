@@ -159,6 +159,16 @@ export interface ReadQueryResult {
 export interface ExplainQueryOptions {
   timeoutMs: number
   signal?: AbortSignal
+  /**
+   * `EXPLAIN (ANALYZE, BUFFERS)`: **executes** the query to completion and
+   * reports actual rows, times and buffers (`explain-analyze`, #298, opt-in).
+   * Same guarded path as the plain plan — read-only transaction, kind gate,
+   * scope and function checks, cancel on disconnect — so a write, SELECT INTO
+   * or data-modifying CTE is refused exactly as there. The row cap and result
+   * budget don't bound ANALYZE's work (it discards the rows server-side); only
+   * the timeout does, which is why the tool's is short.
+   */
+  analyze?: boolean
 }
 
 export interface ExplainQueryResult {
@@ -168,6 +178,10 @@ export interface ExplainQueryResult {
   planTruncated: boolean
   /** The root node's `rows=` estimate. A planner statistic, never a count. */
   estimatedRows?: number
+  /** With `analyze`: rows the root node actually produced. */
+  actualRows?: number
+  /** With `analyze`: Postgres's own "Execution Time", in ms. */
+  executionMs?: number
   elapsedMs: number
 }
 
@@ -420,7 +434,11 @@ export async function explainReadQuery(
     assertKind: assertNoWrites,
     signal: options.signal,
   }, async (exec, startedAt) => {
-    const explained = await exec(`EXPLAIN (FORMAT TEXT, COSTS) ${declareCursor(statement)}`)
+    // Options are ours, never the caller's: no SETTINGS (server configuration),
+    // and ANALYZE only when the opt-in tool asked for it.
+    const explained = await exec(options.analyze
+      ? `EXPLAIN (ANALYZE, BUFFERS, COSTS, FORMAT TEXT) ${declareCursor(statement)}`
+      : `EXPLAIN (FORMAT TEXT, COSTS) ${declareCursor(statement)}`)
     const lines = (explained as unknown as Array<Record<string, unknown>>)
       .map(row => row['QUERY PLAN'])
       .filter((line): line is string => typeof line === 'string')
@@ -438,19 +456,28 @@ export async function explainReadQuery(
     // on. Read from the cursor plan rather than the guard's JSON plan, which
     // is planned without cursor options and can be a different shape.
     const rows = /\brows=(\d+)\b/.exec(lines[0] ?? '')?.[1]
+    const actual = options.analyze ? /actual time=[\d.]+\.\.[\d.]+ rows=(\d+)/.exec(lines[0] ?? '')?.[1] : undefined
+    const execution = options.analyze
+      ? lines.map(line => /^Execution Time: ([\d.]+) ms$/.exec(line.trim())?.[1]).find(Boolean)
+      : undefined
 
     return {
       plan: kept.join('\n'),
       planTruncated: kept.length < lines.length,
       ...(rows !== undefined && { estimatedRows: Number(rows) }),
+      ...(actual !== undefined && { actualRows: Number(actual) }),
+      ...(execution !== undefined && { executionMs: Number(execution) }),
       elapsedMs: Date.now() - startedAt,
     }
   })
 
   return await timeoutAs504(
     explaining,
-    `Planning the query alone took longer than the ${options.timeoutMs} ms statement timeout, so there is no plan to show. `
-    + `Raise timeoutMs (at most ${MAX_READ_TIMEOUT_MS}), or split the query: very many joined tables or a large IN list are the usual causes.`,
+    options.analyze
+      ? `Running the query took longer than the ${options.timeoutMs} ms timeout, so it was cancelled and there are no actual figures. `
+        + 'Call run-query with `explain: true` for the estimated plan, which does not run it, or add a LIMIT or narrower WHERE.'
+      : `Planning the query alone took longer than the ${options.timeoutMs} ms statement timeout, so there is no plan to show. `
+        + `Raise timeoutMs (at most ${MAX_READ_TIMEOUT_MS}), or split the query: very many joined tables or a large IN list are the usual causes.`,
   )
 }
 

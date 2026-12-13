@@ -730,6 +730,8 @@ export interface MessageSearchHit {
    * still carrying its old text. Prefer this one when the two disagree.
    */
   editOf?: string
+  /** The payload of a wrapped row (see `MessageRow.wrapped`); never returned to callers as is. */
+  wrapped?: unknown
 }
 
 export async function searchMessages(
@@ -792,6 +794,10 @@ export async function searchMessages(
                  m.message->'protocolMessage'->'key'->>'id',
                  m.message->'associatedChildMessage'->'message'->'protocolMessage'->'key'->>'id'
                ) AS "editOf",
+               -- Same top-level wrappers chats.ts unwraps (WRAPPER_KEYS plus
+               -- protocolMessage): only those rows need the payload (#282).
+               CASE WHEN m.message ?| ARRAY['protocolMessage', 'associatedChildMessage', 'editedMessage', 'documentWithCaptionMessage']
+                    THEN m.message END AS wrapped,
                ${bestNamed(sql)} AS named, m.id AS "rowId"
         FROM "Message" m
         WHERE m."instanceId" = ${instanceId}
@@ -815,7 +821,7 @@ export async function searchMessages(
                OR m.message->'protocolMessage'->'editedMessage' IS NOT NULL)
         ORDER BY m.key->>'id', named DESC, m."messageTimestamp" DESC, "rowId"
       )
-      SELECT key, "pushName", "messageType", "messageTimestamp", body, mentioned, "editOf"
+      SELECT key, "pushName", "messageType", "messageTimestamp", body, mentioned, "editOf", wrapped
       FROM matched
       ORDER BY "messageTimestamp" DESC, key->>'id' DESC
       LIMIT ${take}
@@ -840,6 +846,7 @@ export async function searchMessages(
       text: row.body,
       mentioned: mentionedJidsOf(row.mentioned),
       ...(row.editOf && { editOf: row.editOf }),
+      ...(row.wrapped != null && { wrapped: row.wrapped }),
     })),
     truncated,
   }
@@ -865,6 +872,13 @@ export interface MessagePageOptions {
   since?: string
   until?: string
   includeReactions?: boolean
+  /**
+   * Only messages strictly after this one in `(messageTimestamp, key id)`
+   * order, **oldest first** (#273's cursor; `page` is then ignored). The same
+   * tiebreak as the newest-first read, so a second shared by several messages
+   * is neither repeated nor skipped.
+   */
+  after?: { ts: number, id: string }
 }
 
 /**
@@ -924,7 +938,8 @@ export async function listMessagesPage(
   // rather than from `total`, even though `total` is now exact. A count that went
   // wrong upstream must never be able to drive a caller into paging forever.
   const take = options.limit + 1
-  const skip = (options.page - 1) * options.limit
+  const after = options.after
+  const skip = after ? 0 : (options.page - 1) * options.limit
 
   let rows: MessagePageRow[]
   try {
@@ -939,15 +954,21 @@ export async function listMessagesPage(
           AND m.key->>'remoteJid' = ANY(${[...options.jids]}::text[])
           ${since === undefined ? sql`` : sql`AND m."messageTimestamp" >= ${since}`}
           ${until === undefined ? sql`` : sql`AND m."messageTimestamp" <= ${until}`}
+          ${after === undefined ? sql`` : sql`AND m."messageTimestamp" >= ${after.ts}`}
           ${options.includeReactions ? sql`` : sql`AND m.message->'reactionMessage' IS NULL`}
         ORDER BY m.key->>'id', named DESC, m."messageTimestamp" DESC, "rowId"
       )
       SELECT key, "pushName", "messageType", "messageTimestamp", message, mentioned,
              COUNT(*) OVER () AS total
       FROM deduped
+      -- After the dedupe, so the copy kept is the same one a page read keeps;
+      -- the >= above only lets the index narrow the scan.
+      ${after === undefined ? sql`` : sql`WHERE ("messageTimestamp", key->>'id') > (${after.ts}::int, ${after.id}::text)`}
       -- The tiebreaker matters: Evolution's own ordering has none, and rows
       -- sharing a timestamp then land on two pages or on neither.
-      ORDER BY "messageTimestamp" DESC, key->>'id' DESC
+      ORDER BY ${after === undefined
+        ? sql`"messageTimestamp" DESC, key->>'id' DESC`
+        : sql`"messageTimestamp" ASC, key->>'id' ASC`}
       LIMIT ${take} OFFSET ${skip}
     `)
   }
@@ -1580,6 +1601,54 @@ export async function findMessageInChats(
   return rows[0]
 }
 
+/**
+ * `findMessageInChats` for several ids in one statement: each message's stored
+ * key, **only if it sits in one of `jids`**, keyed by its WhatsApp id. Ids not
+ * found are absent from the answer; what that means is the caller's call.
+ *
+ * One statement, not one per id: every query on the shared pool takes the
+ * connection's slot (one in flight, eight waiting, then 429 — `sharedPoolFor`),
+ * so looking ids up in parallel failed any batch of ten or more, and looking
+ * them up one after another paid a round trip, and on a server without
+ * `message_instance_chat_ts_idx` a scan, per id. The fork's
+ * `Message_instanceId_key_unique` index serves both `ANY` lists.
+ *
+ * Copies of one message collapse to the newest, deterministically, as in
+ * `findMessageInChats`. `tag` names the caller in the log on failure.
+ */
+export async function findMessageKeysInChats(
+  instance: AppInstance,
+  jids: readonly [string, ...string[]],
+  messageIds: readonly string[],
+  tag: string,
+): Promise<Map<string, MessageKey>> {
+  if (!messageIds.length) return new Map()
+
+  const { query } = await evolutionDbFor(instance)
+  const instanceId = await resolveEvolutionInstanceId(instance)
+
+  let rows: Array<{ key: MessageKey | null }>
+  try {
+    rows = await query(sql => sql<Array<{ key: MessageKey | null }>>`
+      SELECT DISTINCT ON (key->>'id') key
+      FROM "Message"
+      WHERE "instanceId" = ${instanceId}
+        AND key->>'remoteJid' = ANY(${[...jids]}::text[])
+        AND key->>'id' = ANY(${[...messageIds]}::text[])
+      ORDER BY key->>'id', "messageTimestamp" DESC, id
+    `)
+  }
+  catch (error) {
+    throw readFailure(tag, 'Reading the messages is temporarily unavailable', error)
+  }
+
+  const keys = new Map<string, MessageKey>()
+  for (const { key } of rows) {
+    if (key?.id) keys.set(key.id, key)
+  }
+  return keys
+}
+
 export interface LidLocalPartOptions {
   /** Only messages with `messageTimestamp` (unix seconds) at or after this. */
   since?: number
@@ -1947,6 +2016,14 @@ interface MessageRow {
   mentioned: string[] | null
   /** `protocolMessage.key.id`, or null where the row is not an edit. */
   editOf: string | null
+  /**
+   * The whole payload, for a **wrapped** row only (an edit's `protocolMessage`,
+   * `associatedChildMessage`, …), else null: its `messageType` names the
+   * wrapper, so the caller recomputes the type through the classifier
+   * read-messages uses (#282). Ordinary rows don't carry it — their stored
+   * type is Evolution's own answer, and the payload would only cost transfer.
+   */
+  wrapped?: unknown
 }
 
 /**
