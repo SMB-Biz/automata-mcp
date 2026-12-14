@@ -87,6 +87,7 @@ ignored. `PORT` is the one extra; it has no line there.
 | `TELEGRAM_API_ID`, `TELEGRAM_API_HASH` | Telegram — from <https://my.telegram.org>, both or neither. Without them the app tells an admin what to set. See [Telegram connections](telegram.md). |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_TLS`, `MAIL_FROM`, `MAIL_FROM_NAME` | [connection alerts](alerts.md), invitation, email-verification and password-reset emails. Without `SMTP_HOST`, verification is off (unless `EMAIL_VERIFICATION=required`) and passwords cannot be reset from the app |
 | `OPS_ALERT_EMAIL` | where reconnect loops and stuck sessions on this container's Evolution are reported — see [Telling the operator about a reconnect loop or a stuck session](alerts.md#telling-the-operator-about-a-reconnect-loop-or-a-stuck-session); needs SMTP |
+| `STATUS_NOTE` | a banner at the top of every page while set — outages, maintenance. Plain text; change it and restart the container |
 | `ALLOW_PRIVATE_TARGETS` | `true` lets connections reach private and loopback addresses — see below |
 | `SIGNUP`, `SIGNUP_CODE` | who can create an account — see [Who can sign up](#who-can-sign-up) |
 | `EMAIL_VERIFICATION` | `auto` / `required` / `off` — see [Email verification](#email-verification) |

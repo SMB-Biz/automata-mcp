@@ -26,6 +26,7 @@ const contactUrl = computed(() => {
 
 <template>
   <div class="flex min-h-screen flex-col bg-background text-foreground">
+    <StatusNote />
     <PromoBanner />
 
     <header v-if="user" class="border-b">
