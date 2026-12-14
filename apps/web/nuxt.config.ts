@@ -223,6 +223,11 @@ export default defineNuxtConfig({
 
     public: {
       appUrl: '',
+      // Operator's status note (NUXT_PUBLIC_STATUS_NOTE), a banner at the top
+      // of every page while non-empty — outages, maintenance. Plain text; read
+      // at startup, so changing it takes a restart, not a rebuild. See
+      // app/components/StatusNote.vue.
+      statusNote: '',
       // Product analytics in the browser, hosted offering only: the plugin
       // also asks /api/hosted, so a self-hosted deployment never loads it even
       // with a key set. Cookieless, follows each organization's telemetry
