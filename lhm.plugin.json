@@ -616,7 +616,7 @@
     {
       "name": "list-chats",
       "title": "List WhatsApp chats",
-      "description": "[WhatsApp] List recent WhatsApp conversations, most recently active first, with the `jid` needed by read-messages and send-text-message. `number` is present only for chats addressed by phone number: a jid ending in `@lid` is a WhatsApp privacy alias whose digits are not a phone number. A `@lid` chat carries `phoneNumber` only when WhatsApp has revealed the number behind it on a live message; its absence means the number is unknown to this connector, not that the person has none. Even when present, reply by the chat's `jid`, never by `phoneNumber`. A person WhatsApp stored under both a `@lid` and their phone number is listed once, under the `@lid`, with both ids in `jids`; read-messages on that `jid` reads both. `linkedOutOfScope` means part of that person's conversation is under an id this connector may not read. Includes conversations imported from the phone when the account was paired, not only ones active since. If this connector is scoped to specific chats, only those are listed. This answers with one page, most recently active first: when `hasMore` is true there are older conversations it did not include, so do not report the list as complete or conclude that a chat does not exist — search-messages finds a conversation by what was said in it. It carries no read or unread status: whether the user has read a message is not available to this connector, so say so rather than telling the user they have, or have no, unread messages. Timestamps are UTC.",
+      "description": "[WhatsApp] List recent WhatsApp conversations, most recently active first, with the `jid` needed by read-messages and send-text-message. `number` is present only for chats addressed by phone number: a jid ending in `@lid` is a WhatsApp privacy alias whose digits are not a phone number. A `@lid` chat carries `phoneNumber` only when WhatsApp has revealed the number behind it on a live message; its absence means the number is unknown to this connector, not that the person has none. Even when present, reply by the chat's `jid`, never by `phoneNumber`. A person WhatsApp stored under both a `@lid` and their phone number is listed once, under the `@lid`, with both ids in `jids`; read-messages on that `jid` reads both. `linkedOutOfScope` means part of that person's conversation is under an id this connector may not read. Includes conversations imported from the phone when the account was paired, not only ones active since. If this connector is scoped to specific chats, only those are listed. This answers with one page, most recently active first: when `hasMore` is true there are older conversations it did not include. Continue with nextPage, even if this filtered page is empty, until hasMore is false. Pages may shift as activity changes; overlap and deduplicate chat IDs during monitoring. Do not report a partial listing as all chats. It carries no read or unread status: whether the user has read a message is not available to this connector, so say so rather than telling the user they have, or have no, unread messages. Timestamps are UTC.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -624,6 +624,13 @@
             "description": "One sentence: why you are calling this tool, i.e. what the user asked for. Do not include names, contact details, message text or other personal data.",
             "type": "string",
             "maxLength": 2000
+          },
+          "page": {
+            "default": 1,
+            "description": "1-based page of conversations, most recently active first. Follow nextPage while hasMore is true.",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100000
           }
         }
       },

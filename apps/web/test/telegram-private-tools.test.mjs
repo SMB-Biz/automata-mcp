@@ -70,3 +70,31 @@ test('receipt permits exact returned message boundary, never newer messages', as
   assert.equal(marked, 12)
   await assert.rejects(h.call({ chatId: '42', afterId: 14 }), /previous page receipt/)
 })
+
+
+test('WhatsApp paging reaches older allowed chats after an empty scoped page', async () => {
+  const queries = []
+  const definition = load('../server/mcp/tools/whatsapp/list-chats.ts', {
+    defineKindTool: d => d,
+    useMcpAuth: () => ({ instance: { id: 'wa' }, scope: { chatJids: ['allowed@lid'] } }),
+    listChats: async (_, query) => {
+      queries.push(query)
+      return query.skip === 0
+        ? { chats: [{ jid: 'denied@lid' }], hasMore: true }
+        : { chats: [{ jid: 'allowed@lid' }], hasMore: false }
+    },
+    filterChatsToScope: (scope, chats) => chats.filter(c => scope.chatJids.includes(c.jid)),
+  }).default
+  const call = args => definition.handler(z.object(definition.inputSchema).parse(args))
+  const first = await call({})
+  assert.equal(first.count, 0)
+  assert.equal(first.hasMore, true)
+  assert.equal(first.nextPage, 2)
+  const last = await call({ page: first.nextPage })
+  assert.equal(last.chats[0].jid, 'allowed@lid')
+  assert.equal(last.hasMore, false)
+  assert.equal(last.nextPage, undefined)
+  assert.deepEqual(JSON.parse(JSON.stringify(queries)), [{ take: 200, skip: 0 }, { take: 200, skip: 200 }])
+  for (const page of [0, -1, 1.5, 100001]) assert.throws(() => z.object(definition.inputSchema).parse({ page }))
+  assert.equal(queries.length, 2)
+})

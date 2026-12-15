@@ -1,3 +1,5 @@
+import { z } from 'zod'
+
 /**
  * Read tool. Chat scope is applied by filtering rather than refusing — a listing
  * is the honest answer to "what can I see", so a scoped token sees its own
@@ -9,9 +11,8 @@
  * `read-messages` and `list-tables` both carry an envelope to close. A model
  * told nothing concludes these are all the conversations there are.
  *
- * No page-size or offset argument, though, and that is not an omission: the
- * page size stays this server's decision, and one large page is what a model
- * needs to find a chat.
+ * Page size stays fixed, but every page is reachable, including pages where
+ * scope filtering hides every row. An empty filtered page is not completion.
  *
  * Fresh within a minute, not live: the account's whole listing is read once
  * and shared by every page and caller for `CHAT_ACTIVITY_TTL_MS` (`chats.ts`,
@@ -43,9 +44,10 @@ export default defineKindTool({
     + 'phone when the account was paired, not only ones active since. If this '
     + 'connector is scoped to specific chats, only those are listed. This '
     + 'answers with one page, most recently active first: when `hasMore` is true '
-    + 'there are older conversations it did not include, so do not report the '
-    + 'list as complete or conclude that a chat does not exist — search-messages '
-    + 'finds a conversation by what was said in it. It carries no read or unread '
+    + 'there are older conversations it did not include. Continue with nextPage, '
+    + 'even if this filtered page is empty, until hasMore is false. Pages may shift '
+    + 'as activity changes; overlap and deduplicate chat IDs during monitoring. '
+    + 'Do not report a partial listing as all chats. It carries no read or unread '
     + 'status: whether the user has read a message is not available to this '
     + 'connector, so say so rather than telling the user they have, or have no, '
     + 'unread messages. Timestamps are UTC.',
@@ -55,13 +57,13 @@ export default defineKindTool({
     idempotentHint: true,
     openWorldHint: true,
   },
-  inputSchema: {},
-  handler: async () => {
+  inputSchema: {
+    page: z.number().int().min(1).max(100000).default(1).describe('1-based page of conversations, most recently active first. Follow nextPage while hasMore is true.'),
+  },
+  handler: async ({ page }) => {
     const { instance, scope } = useMcpAuth()
 
-    // Fetches a page and filters. A scoped token with chats far down a very long
-    // list could miss some; raise the page size here if that becomes real.
-    const { chats, hasMore } = await listChats(instance)
+    const { chats, hasMore } = await listChats(instance, { take: 200, skip: (page - 1) * 200 })
     const visible = filterChatsToScope(scope, chats)
 
     return {
@@ -69,12 +71,14 @@ export default defineKindTool({
       // it, so a scoped token can legitimately see few chats and still be told
       // there are more.
       count: visible.length,
+      page,
       hasMore,
       ...(hasMore && {
+        nextPage: page + 1,
         note: 'This is one page of conversations, ordered by most recent activity, '
           + 'and there are older ones it does not include. Do not tell the user '
-          + 'these are all their chats. Use search-messages to find a conversation '
-          + 'by what was said in it rather than assuming it does not exist.',
+          + 'these are all their chats. Continue with nextPage even if this '
+          + 'filtered page is empty. Deduplicate chat IDs if activity shifts pages.',
       }),
       chats: visible,
     }
