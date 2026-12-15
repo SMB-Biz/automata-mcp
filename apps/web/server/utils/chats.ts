@@ -138,6 +138,8 @@ export interface ChatQuery {
   take?: number
   /** Rows to skip in the cached listing. */
   skip?: number
+  /** MCP must distinguish an unavailable listing from a legitimately empty account. */
+  strict?: boolean
 }
 
 /**
@@ -477,7 +479,7 @@ export async function listChats(instance: AppInstance, query: ChatQuery = {}): P
   // account, and must not break the picker or the MCP tool. A page past the
   // first was asked for deliberately, and a short listing served there would
   // render as the end of the list instead.
-  if (listing.failed && skip > 0) {
+  if (listing.failed && (skip > 0 || query.strict)) {
     throw createError({
       statusCode: 503,
       statusMessage: 'Listing conversations is temporarily unavailable',

@@ -94,7 +94,7 @@ test('WhatsApp paging reaches older allowed chats after an empty scoped page', a
   assert.equal(last.chats[0].jid, 'allowed@lid')
   assert.equal(last.hasMore, false)
   assert.equal(last.nextPage, undefined)
-  assert.deepEqual(JSON.parse(JSON.stringify(queries)), [{ take: 200, skip: 0 }, { take: 200, skip: 200 }])
+  assert.deepEqual(JSON.parse(JSON.stringify(queries)), [{ take: 200, skip: 0, strict: true }, { take: 200, skip: 200, strict: true }])
   for (const page of [0, -1, 1.5, 100001]) assert.throws(() => z.object(definition.inputSchema).parse({ page }))
   assert.equal(queries.length, 2)
 })

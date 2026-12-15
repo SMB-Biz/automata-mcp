@@ -63,7 +63,7 @@ export default defineKindTool({
   handler: async ({ page }) => {
     const { instance, scope } = useMcpAuth()
 
-    const { chats, hasMore } = await listChats(instance, { take: 200, skip: (page - 1) * 200 })
+    const { chats, hasMore } = await listChats(instance, { take: 200, skip: (page - 1) * 200, strict: true })
     const visible = filterChatsToScope(scope, chats)
 
     return {
