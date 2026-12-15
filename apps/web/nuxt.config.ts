@@ -129,6 +129,9 @@ export default defineNuxtConfig({
     // connections that did not bring their own. Optional, like Evolution's.
     telegramUrl: '',
     telegramAiConsent: '',
+    telegramAiConsentPart2: '',
+    telegramAiConsentPart3: '',
+    telegramAiConsentPart4: '',
     // That bridge's admin key. Creates and deletes sessions only; never used to
     // read or send on a user's behalf — see server/utils/telegram.ts.
     telegramAdminKey: '',

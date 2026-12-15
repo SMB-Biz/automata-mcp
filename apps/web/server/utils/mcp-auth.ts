@@ -350,7 +350,10 @@ export async function resolveMcpAuth(event: H3Event): Promise<McpAuth | undefine
       // reusable app connection. If the bridge is unavailable this fails closed.
       const linked = await createTelegramBridge(telegram).state('skip')
       telegram.accountUserId = linked.me?.id ?? ''
-      const consented = consentedTelegramChats(useRuntimeConfig().telegramAiConsent, instance.id, telegram.accountUserId)
+      const consentConfig = useRuntimeConfig()
+      const consentJson = [consentConfig.telegramAiConsent, consentConfig.telegramAiConsentPart2,
+        consentConfig.telegramAiConsentPart3, consentConfig.telegramAiConsentPart4].join('')
+      const consented = consentedTelegramChats(consentJson, instance.id, telegram.accountUserId)
       base.scope = { ...base.scope, allChats: false,
         chatJids: consented.filter(id => base.scope.allChats || base.scope.chatJids.includes(id)) }
       auth = { ...base, kind: 'telegram', telegram }

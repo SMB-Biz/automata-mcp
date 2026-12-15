@@ -64,6 +64,12 @@ For a reviewed batch with the same evidence and expiry, replace `chatId` with
 one of these fields. This snapshots existing consented chats; it grants nothing
 to chats joined later. Wildcards are rejected, and account binding and expiry
 apply to every chat in the batch.
+If the JSON exceeds Railway's per-variable size limit, split the exact JSON text
+into consecutive chunks (at most 30,000 characters each) in
+`NUXT_TELEGRAM_AI_CONSENT`, `NUXT_TELEGRAM_AI_CONSENT_PART2`,
+`NUXT_TELEGRAM_AI_CONSENT_PART3`, and `NUXT_TELEGRAM_AI_CONSENT_PART4`.
+They are concatenated before validation; unused parts must be empty. Set all
+parts together. Missing or reordered parts deny access rather than broadening it.
 If consent is limited to some messages, leave the chat disabled: this version
 supports whole-chat consent only. Keep evidence privately; do not put message
 content or evidence documents in the variable or GitHub. Remove the record
