@@ -59,6 +59,11 @@ For each chat, an operator records evidence collected outside the AI:
 
 This example is not consent. Do not enter a record until everyone has agreed to
 AI use of the full synced history and continuing messages in that specific chat.
+For a reviewed batch with the same evidence and expiry, replace `chatId` with
+`chatIds`, an explicit array of up to 10,000 numeric chat ID strings. Use exactly
+one of these fields. This snapshots existing consented chats; it grants nothing
+to chats joined later. Wildcards are rejected, and account binding and expiry
+apply to every chat in the batch.
 If consent is limited to some messages, leave the chat disabled: this version
 supports whole-chat consent only. Keep evidence privately; do not put message
 content or evidence documents in the variable or GitHub. Remove the record

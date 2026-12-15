@@ -18,6 +18,18 @@ test('malformed, vague or nonaffirmative consent fails closed', () => {
     assert.throws(() => consentedTelegramChats(value, 'instance', '123'), /access denied/)
   }
 })
+test('bulk consent is an explicit snapshot bound to the paired account, with no new-chat access', () => {
+  const { chatId, ...base } = record
+  const snapshot = { ...base, chatIds: Array.from({ length: 4917 }, (_, i) => String(i + 1)) }
+  const allowed = consentedTelegramChats([snapshot], 'instance', '123')
+  assert.equal(allowed.length, 4917)
+  assert.equal(allowed.includes('4918'), false)
+  assert.deepEqual(consentedTelegramChats([snapshot], 'instance', '999'), [])
+  assert.deepEqual(consentedTelegramChats([snapshot], 'instance', '123', Date.parse('2031-01-01')), [])
+  for (const invalid of [{ ...base }, { ...record, chatIds: ['42'] }, { ...base, chatIds: [] }, { ...base, chatIds: ['*'] }]) {
+    assert.throws(() => consentedTelegramChats([invalid], 'instance', '123'), /access denied/)
+  }
+})
 test('read receipt binds exact boundary, token, chat and session secret', () => {
   const receipt = issueTelegramReadReceipt('secret', 'token', '42', 12, 1000)
   assert(verifyTelegramReadReceipt('secret', 'token', '42', 12, receipt, 1001))
