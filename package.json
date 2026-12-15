@@ -40,6 +40,7 @@
     "services:up:telegram": "docker compose -f docker-compose.dev.yml --profile telegram up -d",
     "services:down": "docker compose -f docker-compose.dev.yml --profile whatsapp --profile telegram down",
     "services:logs": "docker compose -f docker-compose.dev.yml --profile whatsapp --profile telegram logs -f",
-    "services:ps": "docker compose -f docker-compose.dev.yml --profile whatsapp --profile telegram ps"
+    "services:ps": "docker compose -f docker-compose.dev.yml --profile whatsapp --profile telegram ps",
+    "test:telegram-private": "node --test apps/telegram-bridge/test/*.test.mjs apps/web/test/telegram-private*.test.mjs"
   }
 }

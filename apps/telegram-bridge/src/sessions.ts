@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto'
+import { readState, markRead, unreadPage } from './read-state.ts'
 import QRCode from 'qrcode'
 import { Api, Logger, TelegramClient, client as teleproto, sessions } from 'teleproto'
 import type { BridgeConfig } from './config.ts'
@@ -654,8 +656,56 @@ export class SessionManager {
    * Send plain text. Formatting is **never** parsed: text written by a model goes
    * out exactly as written, not reinterpreted as Markdown.
    */
-  async send(id: string, chatId: string, text: string): Promise<{ chatId: string, messageId: number, date: string }> {
-    return this.sendTo(id, chatId, (client, peer) => client.sendMessage(peer, { message: text, parseMode: false }))
+  async send(id: string, chatId: string, text: string, requestId: string, replyTo?: number) {
+    await this.row(id)
+    const fingerprint = createHash('sha256').update(JSON.stringify([chatId, text, replyTo ?? null])).digest('hex')
+    const claimed = await this.sql`INSERT INTO action_receipts (session_id, request_id, fingerprint)
+      VALUES (${id}, ${requestId}, ${fingerprint}) ON CONFLICT DO NOTHING RETURNING request_id`
+    if (!claimed.length) {
+      const [prior] = await this.sql`SELECT fingerprint, result FROM action_receipts
+        WHERE session_id = ${id} AND request_id = ${requestId}`
+      if (prior?.fingerprint !== fingerprint) throw new HttpError(409, 'Request id already used for a different action.', 'idempotency_conflict')
+      if (prior.result) return prior.result
+      throw new HttpError(409, 'Send outcome uncertain or still pending. Check Telegram before taking any further action; do not resend with a new id.', 'send_uncertain')
+    }
+    const result = await this.sendTo(id, chatId, async (client, peer) => {
+      if (replyTo !== undefined) {
+        const [target] = await client.getMessages(peer, { ids: [replyTo] })
+        if (!(target instanceof Api.Message) || markedId(target.peerId) !== chatId) {
+          throw new HttpError(404, 'Reply target does not belong to this chat.', 'message_not_found')
+        }
+      }
+      return client.sendMessage(peer, { message: text, parseMode: false, replyTo })
+    })
+    await this.sql`UPDATE action_receipts SET result = ${this.sql.json(result)}
+      WHERE session_id = ${id} AND request_id = ${requestId}`
+    return result
+  }
+
+  async chatReadState(id: string, chatId: string) {
+    await this.row(id)
+    const client = this.connectedClient(this.runtime(id))
+    const { peer } = await peerFor(new SyncStore(this.sql, id), chatId)
+    return readState(client, peer, chatId)
+  }
+
+  async changeReadState(id: string, chatId: string, maxId?: number) {
+    await this.row(id)
+    const client = this.connectedClient(this.runtime(id))
+    const { peer } = await peerFor(new SyncStore(this.sql, id), chatId)
+    await readState(client, peer, chatId) // Refuse unsupported forum state before writing.
+    if (maxId === undefined) {
+      await client.invoke(new Api.messages.MarkDialogUnread({ peer, unread: true }))
+    }
+    else await markRead(client, peer, maxId)
+    return readState(client, peer, chatId)
+  }
+
+  async unreadMessages(id: string, chatId: string, limit: number, afterId?: number, throughId?: number) {
+    await this.row(id)
+    const client = this.connectedClient(this.runtime(id))
+    const { peer } = await peerFor(new SyncStore(this.sql, id), chatId)
+    return unreadPage(client, peer, chatId, limit, afterId, throughId)
   }
 
   /**

@@ -1,3 +1,4 @@
+import { consentedTelegramChats } from './telegram-consent'
 import { assertNever } from '#shared/connection'
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import type { H3Event } from 'h3'
@@ -345,6 +346,13 @@ export async function resolveMcpAuth(event: H3Event): Promise<McpAuth | undefine
         console.error(`[mcp-auth] instance ${instance.id} has no Telegram bridge credentials; token ${record.id} refused`)
         return undefined
       }
+      // Bind consent and receipts to the actual paired account, not merely the
+      // reusable app connection. If the bridge is unavailable this fails closed.
+      const linked = await createTelegramBridge(telegram).state('skip')
+      telegram.accountUserId = linked.me?.id ?? ''
+      const consented = consentedTelegramChats(useRuntimeConfig().telegramAiConsent, instance.id, telegram.accountUserId)
+      base.scope = { ...base.scope, allChats: false,
+        chatJids: consented.filter(id => base.scope.allChats || base.scope.chatJids.includes(id)) }
       auth = { ...base, kind: 'telegram', telegram }
       break
     }

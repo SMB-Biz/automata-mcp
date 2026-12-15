@@ -1,0 +1,21 @@
+import { z } from 'zod'
+const chat = z.string().regex(/^-?\d{1,20}$/)
+import { verifyTelegramReadReceipt } from '~~/server/utils/telegram-read-receipt'
+
+export default defineKindTool({
+  name: 'mark-telegram-read', kind: 'telegram', category: 'write',
+  title: 'Mark Telegram read', summary: 'Marks only the processed message boundary as read.',
+  description: 'Change real Telegram read state only after explicit user approval and successful processing. Supply the exact last messageId and readReceipt returned by read-unread-telegram-messages. Never use a newer id or a zero/all-messages boundary. This may send read receipts to participants.',
+  optIn: true,
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+  inputSchema: { chatId: chat, messageId: z.number().int().positive().max(2147483647), readReceipt: z.string().max(1000) },
+  handler: async ({ chatId, messageId, readReceipt }) => {
+    const auth = useMcpAuth()
+    assertChatAllowed(auth.scope, chatId)
+    if (auth.kind !== 'telegram' || !verifyTelegramReadReceipt(`${auth.telegram.apiKey}:${auth.telegram.accountUserId}`, auth.tokenId, chatId, messageId, readReceipt)) {
+      throw createError({ statusCode: 403, message: 'A valid receipt for this token, chat and exact returned message boundary is required.' })
+    }
+    try { return { ...await useTelegramBridge().markRead(chatId, messageId) } }
+    catch (error) { relayBridgeError(error, 'mark Telegram messages read') }
+  },
+})

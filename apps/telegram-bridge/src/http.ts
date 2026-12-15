@@ -99,6 +99,8 @@ const sendBody = z.object({
   chatId: chatIdSchema,
   // Telegram's own limit for one text message.
   text: z.string().min(1).max(4096),
+  requestId: z.string().uuid(),
+  replyTo: z.number().int().positive().max(2147483647).optional(),
 })
 
 // Telegram's poll limits, re-checked here: the app validates too, but the
@@ -175,6 +177,35 @@ export function createBridgeServer(manager: SessionManager, config: BridgeConfig
   const adminDigest = hashKey(config.adminKey)
 
   const routes: Route[] = [
+    {
+      label: 'POST /sessions/:id/read-state', method: 'POST', pattern: /^\/sessions\/([^/]+)\/read-state$/, access: 'session', needsTelegram: true,
+      handle: async ({ id, body }) => {
+        const { chatId } = parse(z.object({ chatId: chatIdSchema }), body)
+        return { status: 200, body: await manager.chatReadState(id, chatId) }
+      },
+    },
+    {
+      label: 'POST /sessions/:id/unread-messages', method: 'POST', pattern: /^\/sessions\/([^/]+)\/unread-messages$/, access: 'session', needsTelegram: true,
+      handle: async ({ id, body }) => {
+        const v = parse(z.object({ chatId: chatIdSchema, limit: z.number().int().min(1).max(100),
+          afterId: z.number().int().positive().max(2147483647).optional(), throughId: z.number().int().positive().max(2147483646).optional() }), body)
+        return { status: 200, body: await manager.unreadMessages(id, v.chatId, v.limit, v.afterId, v.throughId) }
+      },
+    },
+    {
+      label: 'POST /sessions/:id/mark-read', method: 'POST', pattern: /^\/sessions\/([^/]+)\/mark-read$/, access: 'session', needsTelegram: true,
+      handle: async ({ id, body }) => {
+        const v = parse(z.object({ chatId: chatIdSchema, maxId: z.number().int().positive().max(2147483647) }), body)
+        return { status: 200, body: await manager.changeReadState(id, v.chatId, v.maxId) }
+      },
+    },
+    {
+      label: 'POST /sessions/:id/mark-unread', method: 'POST', pattern: /^\/sessions\/([^/]+)\/mark-unread$/, access: 'session', needsTelegram: true,
+      handle: async ({ id, body }) => {
+        const { chatId } = parse(z.object({ chatId: chatIdSchema }), body)
+        return { status: 200, body: await manager.changeReadState(id, chatId) }
+      },
+    },
     {
       label: 'GET /health', method: 'GET', pattern: /^\/health$/, access: 'public',
       // Stays 200 without Telegram so a platform health check passes; `telegram`
@@ -255,8 +286,8 @@ export function createBridgeServer(manager: SessionManager, config: BridgeConfig
     {
       label: 'POST /sessions/:id/send', method: 'POST', pattern: /^\/sessions\/([^/]+)\/send$/, access: 'session', needsTelegram: true,
       handle: async ({ id, body }) => {
-        const { chatId, text } = parse(sendBody, body)
-        return { status: 200, body: await manager.send(id, chatId, text) }
+        const { chatId, text, requestId, replyTo } = parse(sendBody, body)
+        return { status: 200, body: await manager.send(id, chatId, text, requestId, replyTo) }
       },
     },
     {
@@ -339,7 +370,10 @@ export function createBridgeServer(manager: SessionManager, config: BridgeConfig
       }
 
       const body = req.method === 'POST' || req.method === 'PUT' ? await readJson(req, route.maxBody ?? MAX_BODY_BYTES) : undefined
+      const action = /\/(send|mark-read|mark-unread)$/.test(path)
+      if (action) console.info(JSON.stringify({ event: 'telegram_action', sessionId: id, route: route.label, outcome: 'started' }))
       const reply = await route.handle({ id, body, query: url.searchParams, signal: gone.signal })
+      if (action) console.info(JSON.stringify({ event: 'telegram_action', sessionId: id, route: route.label, outcome: 'succeeded' }))
       if (reply.stream) await sendStream(res, reply.status, reply.stream)
       else send(res, reply)
     }

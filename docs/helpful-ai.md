@@ -1,0 +1,188 @@
+# Helpful AI private Telegram extension
+
+Based on upstream commit `77a4f4f07e6a30eb6d83391538b769ea2ee2688a` (1.8.0).
+Existing Nuxt web, teleproto MTProto bridge, PostgreSQL, account authentication,
+QR pairing, encrypted sessions, sync and WhatsApp services remain in place.
+
+## New tools
+
+- `list-unread-telegram-chats`: pages through approved chats (20 per call), reading
+  live Telegram counts, including chats marked for follow-up. An unavailable count
+  is an error, never zero. Counts are observed per chat, not an atomic account snapshot.
+- `get-telegram-read-status`: Telegram's current inbox/outbox boundaries, count,
+  manual unread mark and observation time.
+- `read-unread-telegram-messages`: fetches live unread text oldest first. The first
+  page pins `throughId`; retain it when continuing with `nextAfterId` and
+  `readReceipt`. Incoming messages above that boundary are excluded. It returns
+  a signed receipt for the exact last returned message, valid for 15 minutes and
+  bound to this token, chat and bridge session key.
+- `mark-telegram-read`: requires that receipt and exact message ID. Uses
+  `messages.readHistory` for private/basic-group chats and `channels.readHistory`
+  for channels/supergroups. Never passes zero or an all-messages boundary.
+- `mark-telegram-unread`: uses `messages.markDialogUnread`. This is a follow-up
+  mark; it does not undo receipts or restore unread counts.
+- `reply-telegram-message`: verifies the referenced message belongs to the
+  destination chat, then sends through teleproto's `replyTo` argument.
+
+The send tool now requires `requestId` (UUID), as does reply. Reuse it on retry.
+A PostgreSQL claim is committed before sending. Completed retries return the
+stored result. A pending/ambiguous attempt is blocked, including after a restart;
+inspect Telegram before doing anything else. This favors a missed send over a
+potential duplicate. Do not generate a new request ID to retry an uncertain send.
+The claim stores only a digest, request IDs, timestamp and sent message metadata.
+This protection covers text sends and replies; upstream media/poll sends retain
+upstream behavior and should remain disabled for Ani until separately hardened.
+
+## Consent and permission setup
+
+Telegram's current terms require explicit, informed, affirmative, continuing
+consent from every relevant participant, restricted to the specific context.
+See https://telegram.org/tos/content-licensing and https://core.telegram.org/api/terms.
+
+`NUXT_TELEGRAM_AI_CONSENT` on the **web service** is a JSON array. Empty or unset
+means no Telegram chat can be accessed through MCP. Invalid data denies access.
+For each chat, an operator records evidence collected outside the AI:
+
+```json
+[
+  {
+    "instanceId": "COPY-THE-WEB-CONNECTION-ID",
+    "accountUserId": "COPY-YOUR-PAIRED-TELEGRAM-USER-ID",
+    "chatId": "42",
+    "allParticipantsConsented": true,
+    "context": "full-chat-history",
+    "evidenceRef": "reference-to-your-private-consent-record",
+    "validUntil": "2027-01-01T00:00:00Z"
+  }
+]
+```
+
+This example is not consent. Do not enter a record until everyone has agreed to
+AI use of the full synced history and continuing messages in that specific chat.
+If consent is limited to some messages, leave the chat disabled: this version
+supports whole-chat consent only. Keep evidence privately; do not put message
+content or evidence documents in the variable or GitHub. Remove the record
+immediately on withdrawal or participant changes; save/deploy the variable change.
+Expiry and the paired account ID are checked on every authenticated MCP request. If the bridge cannot confirm the account, access is denied. A request already in flight
+may finish before a revocation. The software records an operator attestation;
+it does not collect participant signatures or automatically detect membership changes.
+
+Effective access is the intersection of that register and the existing token chat
+scope, even for an old "all chats" token. Existing list/search/read/media tools
+use this same reduced scope. MCP cannot edit the consent register.
+
+Every Telegram send tool and each new read-state mutation is `optIn`, so "All
+actions" alone does not grant it. Token setup lists them through the existing
+registry; select each explicitly. Keep Ani private and retain ChatGPT's approval
+prompts. An MCP receipt proves which messages were exposed to a token, not that
+the model understood or successfully processed them. Only approve marking read
+after reviewing successful processing. The server cannot independently attest to
+host-side human approval; the ChatGPT approval boundary must remain enabled.
+
+Telegram tool outcomes are logged as tool name, token ID and success only.
+Model-written reasons are omitted for Telegram. Bridge write logs omit bodies.
+Existing encrypted session and per-session HTTP authentication are unchanged.
+
+## Railway deployment plan
+
+Use the existing **Helpful AI** project, production environment. The original
+Automata template was inspected and staged once. Do not deploy another copy.
+
+| Existing staged service | Source/build | Network/persistence |
+|---|---|---|
+| Automata MCP | SMB-Biz/automata-mcp, tested customization commit; repository root `/`, Dockerfile `apps/web/Dockerfile` | Public HTTPS, platform PORT 8080; health `/api/health` |
+| Automata MCP Telegram Bridge | Same exact commit; root `/`, Dockerfile `apps/telegram-bridge/Dockerfile` | Private only; port 8095; `/health`; one replica, overlap 0, draining 30 seconds |
+| Postgres | Keep original template PostgreSQL 18 image and generated credential references | Private only; original `/var/lib/postgresql/data` volume |
+| Evolution API Reforged | Upstream-tested `3.6.3@sha256:21ff286a69e2445718d1d7b4111e5c1e889644d5efd8299422a1489d71f3b79a` | Preserve port 8080 and `/evolution/instances` volume |
+| Redis | Original template Redis 8.2 | Preserve private networking, generated password and `/data` |
+
+The template currently ships `latest` for app/bridge/Evolution. Replace app and
+bridge with the pinned tested source commit and Evolution with the digest above.
+Do not use a package subdirectory as the build root. Do not embed credentials in
+Docker images. Postgres is shared by app, Telegram and Evolution schemas; no new
+database is required. New migration `0012_action_receipts.sql` is additive.
+Existing Dockerfiles already copy the relevant sources, so need no edits.
+
+Keep every generated template secret and all reference variables. In particular:
+
+- Bridge: `TELEGRAM_BRIDGE_DATABASE_URL=${{Postgres.DATABASE_URL}}`,
+  `TELEGRAM_BRIDGE_PORT=8095`; keep `TELEGRAM_BRIDGE_ADMIN_KEY` and
+  `TELEGRAM_SESSION_ENCRYPTION_KEY` unchanged.
+- Web: keep `NUXT_DATABASE_URL` and `NUXT_TELEGRAM_DATABASE_URL` referencing
+  Postgres, `NUXT_TELEGRAM_ADMIN_KEY` referencing the bridge key, and
+  `NUXT_TELEGRAM_URL=http://${{"Automata MCP Telegram Bridge".RAILWAY_PRIVATE_DOMAIN}}:8095`.
+- Preserve Evolution/Redis settings, webhooks and `NUXT_WEBHOOK_SECRET`.
+- Enter your own `TELEGRAM_API_ID` and `TELEGRAM_API_HASH` together on the bridge
+  in Railway Variables. Never paste them into chat or commit them.
+- Add web `NUXT_TELEGRAM_AI_CONSENT=[]` until test-chat consent is ready.
+- Do not generate domains or TCP proxies for bridge, Postgres or Redis.
+- Back up the session encryption key outside Railway and preserve volumes.
+- Do not upgrade subscriptions or enable paid extras without owner approval.
+
+For an existing populated installation, back up the database before migrations.
+Keep one bridge replica and no overlapping deployment to protect the MTProto key.
+
+## Pair and test
+
+1. Open the web app's Railway public domain. Create the first admin account in
+   the browser; enter its password there, never in chat.
+2. Add a Telegram connection. On your phone open Telegram → Settings → Devices
+   → Link Desktop Device and scan its QR code. Enter any Telegram two-step
+   password only in the app's pairing form.
+3. Use a dedicated consenting test conversation. Record consent and create a
+   token scoped only to that chat and initially to read tools.
+4. Send three test messages from the other participant. Compare live unread count
+   and read boundary with Telegram. Fetch two oldest messages, then send another
+   message concurrently. With explicit approval, mark only through the returned
+   second-message boundary. Verify the third and newer message stay unread.
+5. Enable and approve mark-unread; verify the follow-up badge in another client.
+6. Enable text send/reply separately. Approve a test reply, verify its quoted
+   target in Telegram, retry with the same UUID, and verify only one copy exists.
+7. Restart the bridge (do not logout). Verify it reconnects without pairing and
+   catches messages received while it was restarting. Retry the same send ID.
+8. Attempt another unapproved chat; it must fail before content is returned.
+   Withdraw test consent and confirm the token loses access on its next request.
+
+Automated mocks do not replace these live acceptance checks. Do not authorize
+business chats until these checks and their participants' consent are complete.
+
+## Connect Ani
+
+OpenAI's current Business documentation supports custom MCP apps and workspace
+agents, schedules and per-agent write approvals. Actual access depends on the
+workspace and Ani's product surface; it must be verified in Ani's app picker.
+
+1. On the Automata connection create an expiring, separately revocable token for
+   Ani, restricted to consenting chats and selected read tools. Never use the
+   bridge admin key or a database password as a connector token.
+2. In ChatGPT web, use Plugins → plus → Add custom MCP server. Use the private
+   connector URL shown by Automata. Prefer a bearer header if the UI supports
+   it; otherwise Automata supports its token-in-path URL with no additional
+   authentication. Such URLs are secrets: never share or screenshot them.
+3. Add the custom app to Ani's available apps/tools. Keep Ani private. Inspect
+   its displayed tool list for the six names above. A Business admin/owner may
+   need to create/publish the app and enable access.
+4. For writes, use "Always ask" for send, reply, mark-read and mark-unread. Do
+   not disable confirmations to make background work unattended.
+5. After an update, refresh the custom MCP tool list in workspace app settings,
+   review changes and reselect actions in the token and Ani configuration.
+6. Test a read in Ani, then one approved test write. Only after these work,
+   configure a read-only scheduled check using Ani's Automations controls.
+   No schedule was chosen or created by this implementation. Scheduled writes
+   may pause for approval; no unattended-write guarantee is made.
+
+Sources:
+https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt
+https://help.openai.com/en/articles/20001143-chatgpt-workspace-agents-for-enterprise-and-business
+
+## Checks
+
+`pnpm test:telegram-private`, all existing `apps/web/test/*.test.mjs`,
+`pnpm typecheck`, `pnpm bridge:typecheck`, `pnpm cloud:typecheck`,
+`pnpm build`, and `pnpm listings:check`.
+
+Forum/monoforum read state is deliberately refused; their per-topic read semantics
+need a separate implementation. Secret chats are not supported upstream. Unread
+fetch returns live text only, not the synced media-rich message representation.
+A follow-up unread mark with zero unread messages returns an empty unread page;
+use the existing history tool to review its previously read messages.

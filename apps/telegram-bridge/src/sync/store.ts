@@ -624,6 +624,7 @@ export class SyncStore {
       }
 
       await this.sql.begin(async (tx) => {
+        await tx`DELETE FROM action_receipts WHERE session_id = ${this.sessionId}`
         await tx`DELETE FROM chats WHERE session_id = ${this.sessionId}`
         await tx`DELETE FROM users WHERE session_id = ${this.sessionId}`
         await tx`

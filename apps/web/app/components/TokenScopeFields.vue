@@ -331,6 +331,9 @@ async function addByNumber() {
 </script>
 
 <template>
+  <p v-if="kind === 'telegram'" class="text-sm text-muted-foreground">
+    Telegram AI access also requires an unexpired consent record for this connection and chat in the deployment’s consent register. Record explicit, informed, continuing consent from every participant for the full chat history; remove the record immediately on withdrawal or participant changes. Chat permissions alone do not establish consent. Enable each send or read-status action separately and retain client approval prompts.
+  </p>
   <!--
     One step at a time; the flow around it supplies the question and the
     buttons. Each section fills the space left and scrolls inside itself, and

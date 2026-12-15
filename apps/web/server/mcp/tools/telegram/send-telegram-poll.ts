@@ -24,6 +24,7 @@ export default defineKindTool({
   name: 'send-telegram-poll',
   kind: 'telegram',
   category: 'send',
+  optIn: true,
   summary: 'Sends a poll or quiz.',
   sends: true,
   title: 'Send Telegram poll',

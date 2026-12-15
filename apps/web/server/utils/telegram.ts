@@ -28,6 +28,8 @@ import { assertNever, type ConnectionState } from '#shared/connection'
  */
 
 export interface TelegramCredentials {
+  /** Resolved by MCP authentication; prevents reuse after pairing a different account. */
+  accountUserId?: string
   baseUrl: string
   /** The bridge's per-session key. Opens only this session. */
   apiKey: string
@@ -296,7 +298,11 @@ export function createTelegramBridge(creds: TelegramCredentials) {
     // count — or, with `channel`, a broadcast channel's history the owner opted
     // in to. The bridge stores it and fetches at backfill's own pace.
     backfill: (chatId: string, channel: boolean) => client<BridgeBackfill>(`${session}/backfill`, { method: 'POST', body: { chatId, channel } }),
-    send: (chatId: string, text: string) => client<BridgeSent>(`${session}/send`, { method: 'POST', body: { chatId, text } }),
+    send: (chatId: string, text: string, requestId: string, replyTo?: number) => client<BridgeSent>(`${session}/send`, { method: 'POST', body: { chatId, text, requestId, replyTo } }),
+    readState: (chatId: string) => client<TelegramReadState>(`${session}/read-state`, { method: 'POST', body: { chatId } }),
+    unreadMessages: (chatId: string, limit: number, afterId?: number, throughId?: number) => client<TelegramUnreadPage>(`${session}/unread-messages`, { method: 'POST', body: { chatId, limit, afterId, throughId } }),
+    markRead: (chatId: string, maxId: number) => client<TelegramReadState>(`${session}/mark-read`, { method: 'POST', body: { chatId, maxId } }),
+    markUnread: (chatId: string) => client<TelegramReadState>(`${session}/mark-unread`, { method: 'POST', body: { chatId } }),
     sendPoll: (chatId: string, poll: TelegramPollInput) => client<BridgeSent>(`${session}/send-poll`, {
       method: 'POST',
       body: { chatId, ...poll },
@@ -635,4 +641,21 @@ export function pairingView(bridge: BridgeSessionState, qr?: BridgeQr['qr']): Te
     ...(bridge.lastError && { error: bridge.lastError }),
     ...(qr && { qr: { dataUrl: qr.dataUrl, expiresAt: qr.expiresAt } }),
   }
+}
+
+export interface TelegramReadState {
+  chatId: string
+  unreadCount: number
+  markedUnread: boolean
+  readInboxMaxId: number
+  readOutboxMaxId: number
+  topMessageId: number
+  asOf: string
+}
+export interface TelegramUnreadPage extends TelegramReadState {
+  throughId: number
+  hasMore: boolean
+  nextAfterId?: number
+  messages: { messageId: number, fromMe: boolean, text: string, timestamp: string }[]
+  note: string
 }

@@ -308,6 +308,11 @@ function countedHandler<H>(name: string, handler: H): H {
         const event = useEvent()
         const auth = event.context.mcpAuth as McpAuth | undefined
         if (auth) {
+          if (auth.kind === 'telegram') {
+            // Mandatory action metadata, never model-supplied text or results.
+            console.info(JSON.stringify({ event: 'telegram_tool', tool: name, tokenId: auth.tokenId, ok }))
+            reason = undefined
+          }
           countToolCall(auth.instance.org, auth.tokenId, name, ok)
           recordToolCall(auth, {
             tool: name,

@@ -16,6 +16,7 @@ export default defineKindTool({
   name: 'send-telegram-message',
   kind: 'telegram',
   category: 'send',
+  optIn: true,
   summary: 'Sends a text message.',
   sends: true,
   title: 'Send Telegram message',
@@ -37,9 +38,10 @@ export default defineKindTool({
   },
   inputSchema: {
     ...telegramRecipientSchema,
+    requestId: z.string().uuid().describe('Unique id for this authorized send. Reuse it on retry; never change it after an uncertain outcome.'),
     text: z.string().min(1).max(TELEGRAM_MAX_TEXT).describe('Message text, sent exactly as written (Telegram\'s limit is 4096 characters)'),
   },
-  handler: async ({ chatId, username, text }) => {
+  handler: async ({ chatId, username, text, requestId }) => {
     const { scope, sendDisclaimer } = useMcpAuth()
 
     // Checked before anything is resolved or sent: refusing here names the cut
@@ -58,7 +60,7 @@ export default defineKindTool({
     const target = await resolveTelegramSendTarget(bridge, scope, { chatId, username }, 'message')
 
     try {
-      const result = await bridge.send(target, body)
+      const result = await bridge.send(target, body, requestId)
       return sendDisclaimer ? { ...result, disclaimerAppended: sendDisclaimer } : result
     }
     catch (error) {

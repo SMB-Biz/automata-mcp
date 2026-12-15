@@ -128,6 +128,7 @@ export default defineNuxtConfig({
     // The *default* Telegram bridge (apps/telegram-bridge), for Telegram
     // connections that did not bring their own. Optional, like Evolution's.
     telegramUrl: '',
+    telegramAiConsent: '',
     // That bridge's admin key. Creates and deletes sessions only; never used to
     // read or send on a user's behalf — see server/utils/telegram.ts.
     telegramAdminKey: '',
