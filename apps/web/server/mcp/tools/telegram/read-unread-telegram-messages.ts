@@ -23,7 +23,7 @@ export default defineKindTool({
         readReceipt: issueTelegramReadReceipt(`${auth.telegram.apiKey}:${auth.telegram.accountUserId}`, auth.tokenId, chatId, message.messageId, now, topicId),
       }))
       const last = messages.at(-1)
-      return { ...page, messages, ...(last && { readReceipt: last.readReceipt }) }
+      return { ...page, chatContext: await telegramChatContextForRead(auth, chatId), messages, ...(last && { readReceipt: last.readReceipt }) }
     }
     catch (error) { relayBridgeError(error, 'retrieve unread messages') }
   },

@@ -99,8 +99,10 @@ export default defineKindTool({
       ...(cursorIn && { after: { ts: cursorIn.ts, id: cursorIn.id } }),
     })
 
+    const chatContext = await telegramChatContextForRead(useMcpAuth(), chatId)
     if (cursorIn) {
       return {
+        chatContext,
         chatId,
         after,
         count: messages.length,
@@ -133,6 +135,7 @@ export default defineKindTool({
     ].filter((note): note is string => Boolean(note))
 
     return {
+      chatContext,
       chatId,
       ...(chat.title && { chatTitle: chat.title }),
       page,

@@ -24,6 +24,7 @@ function harness(name, bridge = {}, extra = {}) {
   const auth = { kind: 'telegram', tokenId: 'token', telegram: { apiKey: 'test-key' },
     scope: { allChats: false, chatJids: ['42'], allTools: true, toolNames: [] } }
   const definition = load(`../server/mcp/tools/telegram/${name}.ts`, {
+    telegramChatContextForRead: async () => ({ profile: null }), telegramChatContexts: async () => new Map(),
     defineKindTool: d => d, useMcpAuth: () => auth, useTelegramBridge: () => bridge,
     assertChatAllowed: scopeModule.assertChatAllowed, scopedTelegramChatIds: s => s.chatJids,
     ...extra, createError, relayBridgeError: error => { throw error },

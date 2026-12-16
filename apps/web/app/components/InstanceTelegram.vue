@@ -500,6 +500,8 @@ const hosted = useHosted()
       :can-manage="canManage"
     />
 
+    <TelegramChatContextEditor v-if="canManage && linked" :instance-id="id" />
+
     <template v-if="canManage">
       <Separator />
 

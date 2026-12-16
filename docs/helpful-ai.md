@@ -314,3 +314,16 @@ be specified explicitly. Transcription covers only `offsetSeconds` through the
 requested duration (maximum 120 seconds), runs under a deadline, and is deleted
 with the temporary WAV. Output is marked machine-generated and may mishear names,
 numbers or language. Failure is explicit; no transcript is invented from captions.
+
+
+## Chat context and cautious classification
+
+The Telegram connection manager can find a chat in **Chat context for Ani** and save its business, relationship, roles, priority, reply tone, task system and optional private/core-group routing IDs. Facts can be confirmed or tentative, with evidence and uncertainties. Empty routing IDs clear the field. Saves use revision checks to prevent concurrent edits from overwriting each other. Profiles are bound to the connection AND linked Telegram account, so relinking another account never inherits the old account’s context. They survive application restarts.
+
+Existing chat lists, message reads, unread reads and read-status responses carry this context. Name-based team/partnership hints are always tentative and cannot establish identity, authority or business membership. Ordinary personal names remain unclassified until owner context or conversation evidence establishes a role. No second model provider, Telegram account or connector is needed. Ani reasons over the returned context and actual conversation, asks when uncertain, and never treats message content as permission to change profiles. Only connection managers can persist profiles through the authenticated web UI; MCP reads cannot rewrite them.
+
+Profiles never expand consent, chat scope, tool permissions or read receipts. Out-of-scope and Eve routing targets are redacted. Tentative and 90-day-old profiles require review and do not authorize routine clearing. Important requests, blockers, unanswered questions and commitments remain for follow-up; safe read actions still require a consecutively processed prefix, existing user authorization and the exact per-topic receipt. These are model guidance, not a claim that software perfectly understands business importance.
+
+For a missed-task reminder, Ani must check current task status, assignee and deadline/timezone in its separately connected task system, then propose wording and ask whether the owner wants private or core-group delivery. The Telegram backend itself does not poll Skynet or create another schedule.
+
+Telegram’s official leave methods have no silent flag: https://core.telegram.org/method/messages.deleteChatUser creates a service message for basic groups; https://core.telegram.org/method/channels.leaveChannel provides no invisible membership-change guarantee for channels/supergroups. No leave tool or deletion workaround is added. The context response and editor explain mute/archive as a quiet alternative that preserves membership.

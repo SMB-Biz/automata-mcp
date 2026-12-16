@@ -54,9 +54,12 @@ export default defineKindTool({
       catch { /* Fail closed: retain a labeled snapshot, not a false live zero. */ }
     }
     const states = new Map(live.map(state => [state.chatId, state]))
+    const context = await telegramChatContexts(useMcpAuth(), chats)
     const verifiedChats = chats.map(chat => {
       const state = states.get(chat.chatId)
-      const { unreadCount: snapshot, ...rest } = chat
+      const { unreadCount: snapshot, ...chatRest } = chat
+      const saved = context.get(chat.chatId) as { profile?: unknown, revision?: number, updatedAt?: string, guidance?: { attention: string, classification: string, needsReview: boolean, readPolicy: string } } | undefined
+      const rest = { ...chatRest, ...(saved?.profile ? { chatContext: { profile: saved.profile, revision: saved.revision, updatedAt: saved.updatedAt, attention: saved.guidance?.attention, classification: saved.guidance?.classification, needsReview: saved.guidance?.needsReview, readPolicy: saved.guidance?.readPolicy } } : {}) }
       return state && state.unreadCount !== undefined && !state.error
         ? { ...rest, unreadCount: state.unreadCount, markedUnread: state.markedUnread,
             unreadCountSource: 'telegram_live', unreadCountAsOf: state.asOf }

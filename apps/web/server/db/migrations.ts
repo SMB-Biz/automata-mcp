@@ -1159,4 +1159,19 @@ export const APP_MIGRATIONS: AppMigration[] = [
       CREATE INDEX telegram_archive_items_status ON app.telegram_media_archive_items(instance, status);
     `,
   },
+  {
+    name: '0038_telegram_chat_contexts',
+    sql: /* sql */ `
+      CREATE TABLE app.telegram_chat_contexts (
+        instance text NOT NULL REFERENCES app.instances(id) ON DELETE CASCADE,
+        account_user_id text NOT NULL,
+        chat_id text NOT NULL,
+        profile jsonb NOT NULL CHECK (jsonb_typeof(profile) = 'object'),
+        revision integer NOT NULL DEFAULT 1 CHECK (revision > 0),
+        updated_at timestamptz NOT NULL DEFAULT now(),
+        updated_by text REFERENCES app.users(id) ON DELETE SET NULL,
+        PRIMARY KEY(instance, account_user_id, chat_id)
+      );
+    `,
+  },
 ]

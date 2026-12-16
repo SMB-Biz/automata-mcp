@@ -11,7 +11,7 @@ export default defineKindTool({
   handler: async ({ chatId, topicId, topicOffset }) => {
     const { scope } = useMcpAuth()
     assertChatAllowed(scope, chatId)
-    try { return { ...await useTelegramBridge().readState(chatId, topicId, topicOffset) } }
+    try { return { ...await useTelegramBridge().readState(chatId, topicId, topicOffset), chatContext: await telegramChatContextForRead(useMcpAuth(), chatId) } }
     catch (error) { relayBridgeError(error, 'read Telegram status') }
   },
 })
