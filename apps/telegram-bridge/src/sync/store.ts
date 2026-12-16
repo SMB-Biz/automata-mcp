@@ -235,6 +235,13 @@ export class SyncStore {
       ON CONFLICT (session_id, chat_id) DO NOTHING`
   }
 
+  async updateReadSnapshot(state: { chatId: string, unreadCount: number, asOf: string }): Promise<void> {
+    await this.write(() => this.sql`UPDATE chats SET unread_count = ${state.unreadCount},
+      unread_count_as_of = ${state.asOf}::timestamptz, updated_at = now()
+      WHERE session_id = ${this.sessionId} AND chat_id = ${state.chatId}
+        AND (unread_count_as_of IS NULL OR unread_count_as_of <= ${state.asOf}::timestamptz)`)
+  }
+
   async updateDialog(chatId: string, dialog: {
     topMessageId: number
     unreadCount: number
@@ -246,6 +253,7 @@ export class SyncStore {
       UPDATE chats SET
         top_message_id = GREATEST(top_message_id, ${dialog.topMessageId}),
         unread_count = ${dialog.unreadCount},
+        unread_count_as_of = now(),
         last_message_at = GREATEST(last_message_at, ${dialog.lastMessageAt}),
         archived = ${dialog.archived},
         channel_pts = COALESCE(channel_pts, ${dialog.pts}),

@@ -197,3 +197,27 @@ need a separate implementation. Secret chats are not supported upstream. Unread
 fetch returns live text only, not the synced media-rich message representation.
 A follow-up unread mark with zero unread messages returns an empty unread page;
 use the existing history tool to review its previously read messages.
+
+
+### Verified unread state and forum topics
+
+`list-telegram-chats` now reads live unread metadata for only the approved page
+IDs. `unreadCountSource=telegram_live` and `unreadCountAsOf` identify that snapshot.
+If Telegram is unavailable, `unreadCount` is omitted: `unreadCountSnapshot` is
+explicitly historical, and must not be treated as a current badge. Successful
+read actions refresh the stored count from Telegram; inbox-read updates from
+other Telegram clients also update it.
+
+For a forum use `get-telegram-read-status(chatId)` to list topic metadata; follow
+`nextTopicOffset` as `topicOffset` while `hasMoreTopics` is true. For each eligible
+topic, call `read-unread-telegram-messages` with `topicId`, process its bounded
+pages, then—with explicit authorization—call `mark-telegram-read` with that same
+topicId and the exact last messageId/readReceipt. Receipts are bound to the token,
+account, chat, topic, boundary and expiry. Telegram's `messages.readDiscussion`
+is used, followed by an independent topic-state read. General and other topics
+are not implicitly cleared. Monoforum direct-message topics remain unsupported.
+
+`verified=true` / `verifiedThroughId` means Telegram confirmed that boundary.
+`fullyRead=false` means newer/unprocessed messages or a follow-up badge remain.
+An API false result or unchanged read boundary fails rather than claiming success.
+No zero/all-message boundary or newest-message substitution is permitted.

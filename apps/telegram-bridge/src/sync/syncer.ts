@@ -580,6 +580,12 @@ export class SessionSync {
       await this.store.ensureChats([row.chat_id])
       await this.store.upsertMessages([row])
     }
+    else if (update instanceof Api.UpdateReadHistoryInbox && update.topMsgId === undefined) {
+      await this.store.updateReadSnapshot({ chatId: markedId(update.peer), unreadCount: update.stillUnreadCount, asOf: new Date().toISOString() })
+    }
+    else if (update instanceof Api.UpdateReadChannelInbox) {
+      await this.store.updateReadSnapshot({ chatId: channelChatId(update.channelId), unreadCount: update.stillUnreadCount, asOf: new Date().toISOString() })
+    }
     else if (update instanceof Api.UpdateDeleteMessages) {
       await this.store.tombstoneCommon(update.messages)
     }
@@ -1029,6 +1035,7 @@ type MessageUpdate = Api.UpdateNewMessage | Api.UpdateEditMessage | Api.UpdateNe
 const ORDERED = [
   Api.UpdateShortMessage, Api.UpdateShortChatMessage, Api.UpdateDeleteMessages,
   Api.UpdateDeleteChannelMessages, Api.UpdateChannelTooLong,
+  Api.UpdateReadHistoryInbox, Api.UpdateReadChannelInbox,
 ]
 
 function isChannelMessageUpdate(update: unknown): update is Api.UpdateNewChannelMessage | Api.UpdateEditChannelMessage {

@@ -178,25 +178,32 @@ export function createBridgeServer(manager: SessionManager, config: BridgeConfig
 
   const routes: Route[] = [
     {
+      label: 'POST /sessions/:id/read-states', method: 'POST', pattern: /^\/sessions\/([^/]+)\/read-states$/, access: 'session', needsTelegram: true,
+      handle: async ({ id, body }) => {
+        const v = parse(z.object({ chatIds: z.array(chatIdSchema).min(1).max(200) }), body)
+        return { status: 200, body: await manager.chatReadStates(id, v.chatIds) }
+      },
+    },
+    {
       label: 'POST /sessions/:id/read-state', method: 'POST', pattern: /^\/sessions\/([^/]+)\/read-state$/, access: 'session', needsTelegram: true,
       handle: async ({ id, body }) => {
-        const { chatId } = parse(z.object({ chatId: chatIdSchema }), body)
-        return { status: 200, body: await manager.chatReadState(id, chatId) }
+        const v = parse(z.object({ chatId: chatIdSchema, topicId: z.number().int().positive().max(2147483647).optional(), topicOffset: z.object({ date: z.number().int().nonnegative(), id: z.number().int().nonnegative(), topic: z.number().int().nonnegative() }).optional() }), body)
+        return { status: 200, body: await manager.chatReadState(id, v.chatId, v.topicId, v.topicOffset) }
       },
     },
     {
       label: 'POST /sessions/:id/unread-messages', method: 'POST', pattern: /^\/sessions\/([^/]+)\/unread-messages$/, access: 'session', needsTelegram: true,
       handle: async ({ id, body }) => {
         const v = parse(z.object({ chatId: chatIdSchema, limit: z.number().int().min(1).max(100),
-          afterId: z.number().int().positive().max(2147483647).optional(), throughId: z.number().int().positive().max(2147483646).optional() }), body)
-        return { status: 200, body: await manager.unreadMessages(id, v.chatId, v.limit, v.afterId, v.throughId) }
+          afterId: z.number().int().positive().max(2147483647).optional(), throughId: z.number().int().positive().max(2147483646).optional(), topicId: z.number().int().positive().max(2147483647).optional() }), body)
+        return { status: 200, body: await manager.unreadMessages(id, v.chatId, v.limit, v.afterId, v.throughId, v.topicId) }
       },
     },
     {
       label: 'POST /sessions/:id/mark-read', method: 'POST', pattern: /^\/sessions\/([^/]+)\/mark-read$/, access: 'session', needsTelegram: true,
       handle: async ({ id, body }) => {
-        const v = parse(z.object({ chatId: chatIdSchema, maxId: z.number().int().positive().max(2147483647) }), body)
-        return { status: 200, body: await manager.changeReadState(id, v.chatId, v.maxId) }
+        const v = parse(z.object({ chatId: chatIdSchema, maxId: z.number().int().positive().max(2147483647), topicId: z.number().int().positive().max(2147483647).optional() }), body)
+        return { status: 200, body: await manager.changeReadState(id, v.chatId, v.maxId, v.topicId) }
       },
     },
     {

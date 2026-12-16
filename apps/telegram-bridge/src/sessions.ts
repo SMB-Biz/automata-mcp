@@ -1,6 +1,6 @@
 import { historyDays } from './sync/backfill-policy.ts'
 import { createHash } from 'node:crypto'
-import { readState, markRead, unreadPage } from './read-state.ts'
+import { readState, markRead, unreadPage, forumTopics } from './read-state.ts'
 import QRCode from 'qrcode'
 import { Api, Logger, TelegramClient, client as teleproto, sessions } from 'teleproto'
 import type { BridgeConfig } from './config.ts'
@@ -683,30 +683,65 @@ export class SessionManager {
     return result
   }
 
-  async chatReadState(id: string, chatId: string) {
+  async chatReadStates(id: string, chatIds: string[]) {
     await this.row(id)
     const client = this.connectedClient(this.runtime(id))
-    const { peer } = await peerFor(new SyncStore(this.sql, id), chatId)
-    return readState(client, peer, chatId)
+    const store = new SyncStore(this.sql, id)
+    const peers: Api.TypeInputPeer[] = []
+    for (const chatId of chatIds) peers.push((await peerFor(store, chatId)).peer)
+    const asOf = new Date().toISOString()
+    const result = await client.invoke(new Api.messages.GetPeerDialogs({ peers }))
+    return chatIds.map(chatId => {
+      const dialog = result.dialogs.find(d => d instanceof Api.Dialog && markedId(d.peer) === chatId)
+      return dialog instanceof Api.Dialog
+        ? { chatId, unreadCount: dialog.unreadCount, markedUnread: !!dialog.unreadMark, asOf }
+        : { chatId, error: 'Live unread state unavailable.' }
+    })
   }
 
-  async changeReadState(id: string, chatId: string, maxId?: number) {
+  async chatReadState(id: string, chatId: string, topicId?: number, topicOffset?: { date: number, id: number, topic: number }) {
     await this.row(id)
     const client = this.connectedClient(this.runtime(id))
-    const { peer } = await peerFor(new SyncStore(this.sql, id), chatId)
-    await readState(client, peer, chatId) // Refuse unsupported forum state before writing.
-    if (maxId === undefined) {
-      await client.invoke(new Api.messages.MarkDialogUnread({ peer, unread: true }))
+    const store = new SyncStore(this.sql, id)
+    const { peer } = await peerFor(store, chatId)
+    const state = await readState(client, peer, chatId, topicId)
+    if (topicId === undefined) await store.updateReadSnapshot(state)
+    return { ...state, ...(state.forum && topicId === undefined && await forumTopics(client, peer, topicOffset)) }
+  }
+
+  async changeReadState(id: string, chatId: string, maxId?: number, topicId?: number) {
+    await this.row(id)
+    const client = this.connectedClient(this.runtime(id))
+    const store = new SyncStore(this.sql, id)
+    const { peer } = await peerFor(store, chatId)
+    const before = await readState(client, peer, chatId, topicId)
+    if (maxId !== undefined && before.forum && topicId === undefined) {
+      throw new HttpError(409, 'Forum reads require a topicId and matching topic receipt.', 'topic_required')
     }
-    else await markRead(client, peer, maxId)
-    return readState(client, peer, chatId)
+    if (maxId === undefined) await client.invoke(new Api.messages.MarkDialogUnread({ peer, unread: true }))
+    else await markRead(client, peer, maxId, topicId)
+    let state = await readState(client, peer, chatId, topicId)
+    if (maxId === undefined ? !state.markedUnread : (!Number.isInteger(state.readInboxMaxId) || state.readInboxMaxId < maxId)) {
+      throw new HttpError(502, 'Telegram has not confirmed the requested read state. Outcome unverified; recheck before reporting success.', 'read_unverified')
+    }
+    // A manual follow-up badge is separate from unread message counts.
+    if (maxId !== undefined && topicId === undefined && state.markedUnread && state.unreadCount === 0 && state.topMessageId <= maxId) {
+      await client.invoke(new Api.messages.MarkDialogUnread({ peer, unread: false }))
+      state = await readState(client, peer, chatId)
+      if (state.markedUnread) throw new HttpError(502, 'Message boundary read, but Telegram still has the manual unread badge.', 'read_unverified')
+    }
+    const aggregate = topicId === undefined ? state : await readState(client, peer, chatId)
+    await store.updateReadSnapshot(aggregate)
+    return { ...state, verified: true, ...(maxId !== undefined && { verifiedThroughId: maxId }),
+      fullyRead: state.unreadCount === 0 && !state.markedUnread,
+      note: 'Verified against Telegram. Remaining unread messages or topics were not cleared.' }
   }
 
-  async unreadMessages(id: string, chatId: string, limit: number, afterId?: number, throughId?: number) {
+  async unreadMessages(id: string, chatId: string, limit: number, afterId?: number, throughId?: number, topicId?: number) {
     await this.row(id)
     const client = this.connectedClient(this.runtime(id))
     const { peer } = await peerFor(new SyncStore(this.sql, id), chatId)
-    return unreadPage(client, peer, chatId, limit, afterId, throughId)
+    return unreadPage(client, peer, chatId, limit, afterId, throughId, topicId)
   }
 
   /**

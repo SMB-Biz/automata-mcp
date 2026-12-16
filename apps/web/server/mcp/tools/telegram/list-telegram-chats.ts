@@ -24,7 +24,9 @@ export default defineKindTool({
     + '`nextPage` before concluding a chat does not exist. Each chat carries `history`: '
     + 'when `history.complete` is false, older messages in that chat were not synced. A '
     + 'chat with `migratedTo` is a group that was upgraded; its newer messages are in the '
-    + 'chat that names.',
+    + 'chat that names. unreadCount is live Telegram metadata as of unreadCountAsOf; '
+    + 'if unavailable, only unreadCountSnapshot is returned and current state is unknown. '
+    + 'Use get-telegram-read-status to verify each forum topic separately.',
   annotations: {
     readOnlyHint: true,
     destructiveHint: false,
@@ -44,6 +46,23 @@ export default defineKindTool({
       allowedChatIds: scopedTelegramChatIds(scope),
     })
 
+    // Never present a stored badge as current Telegram state. Only approved IDs
+    // from this SQL page reach the bridge, in one metadata-only API request.
+    let live: Awaited<ReturnType<ReturnType<typeof useTelegramBridge>['readStates']>> = []
+    if (chats.length) {
+      try { live = await useTelegramBridge().readStates(chats.map(chat => chat.chatId)) }
+      catch { /* Fail closed: retain a labeled snapshot, not a false live zero. */ }
+    }
+    const states = new Map(live.map(state => [state.chatId, state]))
+    const verifiedChats = chats.map(chat => {
+      const state = states.get(chat.chatId)
+      const { unreadCount: snapshot, ...rest } = chat
+      return state && state.unreadCount !== undefined && !state.error
+        ? { ...rest, unreadCount: state.unreadCount, markedUnread: state.markedUnread,
+            unreadCountSource: 'telegram_live', unreadCountAsOf: state.asOf }
+        : { ...rest, unreadCountSnapshot: snapshot, unreadCountSource: 'unavailable',
+            unreadStatusError: 'Current unread count unknown; stored count is only a snapshot.' }
+    })
     return {
       page,
       count: chats.length,
@@ -54,7 +73,7 @@ export default defineKindTool({
           + 'Do not tell the user these are all their chats; call list-telegram-chats again '
           + `with page: ${page + 1}, or use search-telegram-messages to find a chat by what was said in it.`,
       }),
-      chats,
+      chats: verifiedChats,
     }
   },
 })

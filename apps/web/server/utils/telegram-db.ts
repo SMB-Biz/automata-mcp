@@ -59,6 +59,8 @@ export type TelegramChatSummary = {
   username?: string
   isForum: boolean
   participantCount?: number
+  unreadCountAsOf?: string
+  unreadCountSource?: 'synced_snapshot'
   unreadCount: number
   lastMessageAt?: string
   archived: boolean
@@ -410,6 +412,7 @@ interface ChatDbRow {
   username: string | null
   is_forum: boolean
   participant_count: number | null
+  unread_count_as_of: Date | null
   unread_count: number
   last_message_at: Date | null
   archived: boolean
@@ -422,7 +425,7 @@ interface ChatDbRow {
 
 function chatColumns(sql: Sql) {
   return sql`
-    chat_id::text AS chat_id, type, title, username, is_forum, participant_count, unread_count,
+    chat_id::text AS chat_id, type, title, username, is_forum, participant_count, unread_count, unread_count_as_of,
     last_message_at, archived, migrated_to::text AS migrated_to, backfill_complete, backfill_stopped,
     oldest_synced_at, gap_since`
 }
@@ -436,6 +439,8 @@ function toChatSummary(row: ChatDbRow): TelegramChatSummary {
     isForum: row.is_forum,
     ...(row.participant_count !== null && { participantCount: row.participant_count }),
     unreadCount: row.unread_count,
+    unreadCountAsOf: row.unread_count_as_of?.toISOString(),
+    unreadCountSource: 'synced_snapshot' as const,
     ...(row.last_message_at && { lastMessageAt: row.last_message_at.toISOString() }),
     archived: row.archived,
     ...(row.migrated_to && { migratedTo: row.migrated_to }),

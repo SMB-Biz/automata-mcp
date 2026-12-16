@@ -23,7 +23,7 @@ test('live status uses GetPeerDialogs and preserves exact server counts', async 
 })
 test('missing and unsupported dialogs fail closed', async () => {
   await assert.rejects(readState(client(async () => ({ dialogs: [], chats: [] })), peer, '42'))
-  await assert.rejects(readState(client(async () => ({ dialogs: [dialog()], chats: [new Api.Channel({ id: 1n, title: 'forum', photo: new Api.ChatPhotoEmpty({}), date: 0, forum: true })] })), peer, '42'), /topic-specific/)
+
 })
 test('private and basic group reads use explicit positive maxId', async () => {
   const requests = []
@@ -131,8 +131,15 @@ test('mark unread invokes the real Telegram API without decrementing read bounda
   t.mock.method(SyncStore.prototype, 'chat', async () => ({ access_hash: '1' }))
   const { manager } = managerFixture()
   const requests = []
+  let marked = false
+  t.mock.method(SyncStore.prototype, 'updateReadSnapshot', async () => {})
   manager.runtime = () => ({})
-  manager.connectedClient = () => client(async r => { requests.push(r); return { dialogs: [dialog()], chats: [] } })
+  manager.connectedClient = () => client(async r => {
+    requests.push(r)
+    if (r instanceof Api.messages.MarkDialogUnread) { marked = r.unread; return true }
+    const d = dialog(); d.unreadMark = marked
+    return { dialogs: [d], chats: [] }
+  })
   const result = await manager.changeReadState('s', '42')
   assert(requests.some(r => r instanceof Api.messages.MarkDialogUnread && r.unread === true))
   assert.equal(result.readInboxMaxId, 10)
@@ -155,4 +162,84 @@ test('bridge authenticates before dispatch and validates boundary and request id
   assert.equal((await call('/mark-read', { chatId: '42', maxId: 0 })).status, 400)
   assert.equal((await call('/send', { chatId: '42', text: 'hi' })).status, 400)
   assert.equal((await call('/mark-read', { chatId: '42', maxId: 12 })).status, 200)
+})
+
+test('read action cannot report success when Telegram boundary did not advance', async t => {
+  t.mock.method(SyncStore.prototype, 'chat', async () => ({ access_hash: '1' }))
+  const { manager } = managerFixture()
+  manager.runtime = () => ({})
+  manager.connectedClient = () => client(async r => r instanceof Api.messages.ReadHistory ? {} : { dialogs: [dialog()], chats: [] })
+  await assert.rejects(manager.changeReadState('s', '42', 12), /not confirmed/)
+})
+test('verified read persists server count and leaves concurrent newer messages unread', async t => {
+  t.mock.method(SyncStore.prototype, 'chat', async () => ({ access_hash: '1' }))
+  let snapshot, read = 10
+  t.mock.method(SyncStore.prototype, 'updateReadSnapshot', async s => { snapshot = s })
+  const { manager } = managerFixture()
+  manager.runtime = () => ({})
+  manager.connectedClient = () => client(async r => {
+    if (r instanceof Api.messages.ReadHistory) { read = r.maxId; return {} }
+    const d = dialog(); d.readInboxMaxId = read; d.topMessage = 16; d.unreadCount = 16 - read
+    return { dialogs: [d], chats: [] }
+  })
+  const state = await manager.changeReadState('s', '42', 12)
+  assert.equal(state.verifiedThroughId, 12)
+  assert.equal(state.fullyRead, false)
+  assert.equal(state.unreadCount, 4)
+  assert.equal(snapshot.unreadCount, 4)
+})
+test('manual unread badge is cleared only after fully processing the latest message', async t => {
+  t.mock.method(SyncStore.prototype, 'chat', async () => ({ access_hash: '1' }))
+  t.mock.method(SyncStore.prototype, 'updateReadSnapshot', async () => {})
+  const { manager } = managerFixture()
+  let read = 10, marked = true
+  manager.runtime = () => ({})
+  manager.connectedClient = () => client(async r => {
+    if (r instanceof Api.messages.ReadHistory) { read = r.maxId; return {} }
+    if (r instanceof Api.messages.MarkDialogUnread) { marked = r.unread; return true }
+    const d = dialog(); d.readInboxMaxId = read; d.unreadCount = 15 - read; d.unreadMark = marked
+    return { dialogs: [d], chats: [] }
+  })
+  assert.equal((await manager.changeReadState('s', '42', 15)).fullyRead, true)
+  assert.equal(marked, false)
+})
+
+const forumPeer = new Api.InputPeerChannel({ channelId: 7n, accessHash: 2n })
+const forumId = '-1000000000007'
+function forumClient() {
+  let boundary = 10
+  const calls = []
+  const c = { calls, invoke: async r => {
+    calls.push(r)
+    if (r instanceof Api.messages.ReadDiscussion) { boundary = r.readMaxId; return true }
+    if (r instanceof Api.messages.GetForumTopicsByID) return { topics: [new Api.ForumTopic({ id: r.topics[0], topMessage: 15, readInboxMaxId: boundary, readOutboxMaxId: 0, unreadCount: 15 - boundary })] }
+    const d = dialog(); d.peer = new Api.PeerChannel({ channelId: 7n })
+    return { dialogs: [d], chats: [new Api.Channel({ id: 7n, forum: true })] }
+  }}
+  return c
+}
+test('forums expose topic read boundaries and use ReadDiscussion, never whole-chat ReadHistory', async () => {
+  const c = forumClient()
+  assert.equal((await readState(c, forumPeer, forumId, 5)).unreadCount, 5)
+  await markRead(c, forumPeer, 12, 5)
+  assert.equal((await readState(c, forumPeer, forumId, 5)).readInboxMaxId, 12)
+  const action = c.calls.find(r => r instanceof Api.messages.ReadDiscussion)
+  assert.equal(action.msgId, 5)
+  assert.equal(action.readMaxId, 12)
+  assert(!c.calls.some(r => r instanceof Api.channels.ReadHistory))
+})
+test('forum unread window refuses chat-wide ambiguity and filters wrong-topic messages', async () => {
+  const c = forumClient()
+  const make = (id, topic) => new Api.Message({ id, peerId: new Api.PeerChannel({ channelId: 7n }), date: 100, message: 'test', replyTo: new Api.MessageReplyHeader({ forumTopic: true, replyToTopId: topic, replyToMsgId: topic }) })
+  let opts
+  c.getMessages = async (_, o) => { opts = o; return [make(11, 5), make(12, 6), make(16, 5)] }
+  await assert.rejects(unreadPage(c, forumPeer, forumId, 10), /topicId/)
+  const page = await unreadPage(c, forumPeer, forumId, 10, undefined, 15, 5)
+  assert.deepEqual(page.messages.map(m => m.messageId), [11])
+  assert.equal(opts.replyTo, 5)
+  assert.equal(page.topicId, 5)
+})
+test('Telegram false acceptance is an error rather than reported success', async () => {
+  await assert.rejects(markRead(client(async () => false), forumPeer, 12), /not accept/)
+  await assert.rejects(markRead(client(async () => false), forumPeer, 12, 5), /not accept/)
 })

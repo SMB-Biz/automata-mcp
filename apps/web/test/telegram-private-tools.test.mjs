@@ -20,13 +20,13 @@ const createError = value => Object.assign(new Error(value.message), value)
 const scopeModule = load('../server/utils/mcp-scope.ts', { createError }, {
   '#shared/connection': {}, './whatsapp-identity': {},
 })
-function harness(name, bridge = {}) {
+function harness(name, bridge = {}, extra = {}) {
   const auth = { kind: 'telegram', tokenId: 'token', telegram: { apiKey: 'test-key' },
     scope: { allChats: false, chatJids: ['42'], allTools: true, toolNames: [] } }
   const definition = load(`../server/mcp/tools/telegram/${name}.ts`, {
     defineKindTool: d => d, useMcpAuth: () => auth, useTelegramBridge: () => bridge,
     assertChatAllowed: scopeModule.assertChatAllowed, scopedTelegramChatIds: s => s.chatJids,
-    createError, relayBridgeError: error => { throw error },
+    ...extra, createError, relayBridgeError: error => { throw error },
     withSendDisclaimer: text => text,
     resolveTelegramSendTarget: async (_, scope, { chatId }) => { scopeModule.assertChatAllowed(scope, chatId); return chatId },
   }, { '~~/server/utils/telegram-read-receipt': receipts }).default
@@ -97,4 +97,37 @@ test('WhatsApp paging reaches older allowed chats after an empty scoped page', a
   assert.deepEqual(JSON.parse(JSON.stringify(queries)), [{ take: 200, skip: 0, strict: true }, { take: 200, skip: 200, strict: true }])
   for (const page of [0, -1, 1.5, 100001]) assert.throws(() => z.object(definition.inputSchema).parse({ page }))
   assert.equal(queries.length, 2)
+})
+
+test('forum receipts cannot authorize a different topic or chat-wide action', async () => {
+  const h = harness('read-unread-telegram-messages', { unreadMessages: async () => ({ messages: [{ messageId: 12 }], topicId: 5 }) })
+  const page = await h.call({ chatId: '42', topicId: 5 })
+  let written
+  const w = harness('mark-telegram-read', { markRead: async (...args) => { written = args; return { verified: true } } })
+  await assert.rejects(w.call({ chatId: '42', messageId: 12, topicId: 6, readReceipt: page.readReceipt }), /valid receipt/)
+  await assert.rejects(w.call({ chatId: '42', messageId: 12, readReceipt: page.readReceipt }), /valid receipt/)
+  await w.call({ chatId: '42', messageId: 12, topicId: 5, readReceipt: page.readReceipt })
+  assert.deepEqual(written, ['42', 12, 5])
+})
+
+
+test('chat listing replaces stale badges with live server counts and scopes the request', async () => {
+  let queried, read
+  const h = harness('list-telegram-chats', { readStates: async ids => { read = ids; return [{ chatId: '42', unreadCount: 0, markedUnread: false, asOf: 'now' }] } }, {
+    listTelegramChats: async (_, opts) => { queried = opts; return { chats: [{ chatId: '42', unreadCount: 99 }], hasMore: false } },
+  })
+  const page = await h.call({})
+  assert.equal(queried.allowedChatIds.join(','), '42')
+  assert.equal(read.join(','), '42')
+  assert.equal(page.chats[0].unreadCount, 0)
+  assert.equal(page.chats[0].unreadCountSource, 'telegram_live')
+})
+test('failed live listing never presents its stale snapshot as a current count', async () => {
+  const h = harness('list-telegram-chats', { readStates: async () => { throw Error('offline') } }, {
+    listTelegramChats: async () => ({ chats: [{ chatId: '42', unreadCount: 99 }], hasMore: false }),
+  })
+  const page = await h.call({})
+  assert.equal(page.chats[0].unreadCount, undefined)
+  assert.equal(page.chats[0].unreadCountSnapshot, 99)
+  assert.equal(page.chats[0].unreadCountSource, 'unavailable')
 })

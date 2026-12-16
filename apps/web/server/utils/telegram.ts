@@ -299,9 +299,10 @@ export function createTelegramBridge(creds: TelegramCredentials) {
     // in to. The bridge stores it and fetches at backfill's own pace.
     backfill: (chatId: string, channel: boolean) => client<BridgeBackfill>(`${session}/backfill`, { method: 'POST', body: { chatId, channel } }),
     send: (chatId: string, text: string, requestId: string, replyTo?: number) => client<BridgeSent>(`${session}/send`, { method: 'POST', body: { chatId, text, requestId, replyTo } }),
-    readState: (chatId: string) => client<TelegramReadState>(`${session}/read-state`, { method: 'POST', body: { chatId } }),
-    unreadMessages: (chatId: string, limit: number, afterId?: number, throughId?: number) => client<TelegramUnreadPage>(`${session}/unread-messages`, { method: 'POST', body: { chatId, limit, afterId, throughId } }),
-    markRead: (chatId: string, maxId: number) => client<TelegramReadState>(`${session}/mark-read`, { method: 'POST', body: { chatId, maxId } }),
+    readStates: (chatIds: string[]) => client<Array<{ chatId: string, unreadCount?: number, markedUnread?: boolean, asOf?: string, error?: string }>>(`${session}/read-states`, { method: 'POST', body: { chatIds } }),
+    readState: (chatId: string, topicId?: number, topicOffset?: { date: number, id: number, topic: number }) => client<TelegramReadState>(`${session}/read-state`, { method: 'POST', body: { chatId, topicId, topicOffset } }),
+    unreadMessages: (chatId: string, limit: number, afterId?: number, throughId?: number, topicId?: number) => client<TelegramUnreadPage>(`${session}/unread-messages`, { method: 'POST', body: { chatId, limit, afterId, throughId, topicId } }),
+    markRead: (chatId: string, maxId: number, topicId?: number) => client<TelegramReadState>(`${session}/mark-read`, { method: 'POST', body: { chatId, maxId, topicId } }),
     markUnread: (chatId: string) => client<TelegramReadState>(`${session}/mark-unread`, { method: 'POST', body: { chatId } }),
     sendPoll: (chatId: string, poll: TelegramPollInput) => client<BridgeSent>(`${session}/send-poll`, {
       method: 'POST',
