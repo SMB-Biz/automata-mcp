@@ -218,6 +218,12 @@ is used, followed by an independent topic-state read. General and other topics
 are not implicitly cleared. Monoforum direct-message topics remain unsupported.
 
 `verified=true` / `verifiedThroughId` means Telegram confirmed that boundary.
-`fullyRead=false` means newer/unprocessed messages or a follow-up badge remain.
+`fullyRead` refers to the requested chat/topic; `chatFullyRead` also requires the
+aggregate dialog and every forum topic to be read. `chatUnreadCount` reports the
+aggregate badge. Topic fetches respect both the topic and global read cursors.
+If Telegram leaves its aggregate cursor behind a successful topic read, the
+bridge advances it only through the same fetched maxId and only after a complete
+metadata scan proves every topic has zero unread messages. Otherwise the other
+topics and aggregate cursor remain untouched.
 An API false result or unchanged read boundary fails rather than claiming success.
 No zero/all-message boundary or newest-message substitution is permitted.

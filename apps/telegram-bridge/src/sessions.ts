@@ -1,6 +1,6 @@
 import { historyDays } from './sync/backfill-policy.ts'
 import { createHash } from 'node:crypto'
-import { readState, markRead, unreadPage, forumTopics } from './read-state.ts'
+import { readState, markRead, unreadPage, forumTopics, allForumTopicsRead } from './read-state.ts'
 import QRCode from 'qrcode'
 import { Api, Logger, TelegramClient, client as teleproto, sessions } from 'teleproto'
 import type { BridgeConfig } from './config.ts'
@@ -730,10 +730,23 @@ export class SessionManager {
       state = await readState(client, peer, chatId)
       if (state.markedUnread) throw new HttpError(502, 'Message boundary read, but Telegram still has the manual unread badge.', 'read_unverified')
     }
-    const aggregate = topicId === undefined ? state : await readState(client, peer, chatId)
+    let aggregate = topicId === undefined ? state : await readState(client, peer, chatId)
+    let allTopicsRead: boolean | undefined
+    if (topicId !== undefined && maxId !== undefined) {
+      allTopicsRead = await allForumTopicsRead(client, peer)
+      // Telegram keeps independent topic and aggregate cursors. Never advance
+      // the aggregate across another topic's unprocessed unread messages.
+      if (allTopicsRead && aggregate.readInboxMaxId < maxId) {
+        await markRead(client, peer, maxId)
+        aggregate = await readState(client, peer, chatId)
+        if (aggregate.readInboxMaxId < maxId) throw new HttpError(502, 'Topic read verified, but aggregate boundary is not confirmed.', 'read_unverified')
+      }
+    }
     await store.updateReadSnapshot(aggregate)
     return { ...state, verified: true, ...(maxId !== undefined && { verifiedThroughId: maxId }),
       fullyRead: state.unreadCount === 0 && !state.markedUnread,
+      chatUnreadCount: aggregate.unreadCount,
+      chatFullyRead: aggregate.unreadCount === 0 && !aggregate.markedUnread && (allTopicsRead ?? true),
       note: 'Verified against Telegram. Remaining unread messages or topics were not cleared.' }
   }
 

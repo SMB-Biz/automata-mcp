@@ -17,7 +17,7 @@ export async function readState(client: TelegramClient, peer: Api.TypeInputPeer,
     const topics = await client.invoke(new Api.messages.GetForumTopicsByID({ peer, topics: [topicId] }))
     const topic = topics.topics.find(t => t instanceof Api.ForumTopic && t.id === topicId)
     if (!(topic instanceof Api.ForumTopic) || topic.short || !Number.isInteger(topic.readInboxMaxId) || !Number.isInteger(topic.unreadCount)) throw new HttpError(404, 'Forum topic unavailable.', 'topic_unknown')
-    return { chatId, topicId, forum: true, unreadCount: topic.unreadCount, markedUnread: !!dialog.unreadMark,
+    return { chatId, topicId, chatReadInboxMaxId: dialog.readInboxMaxId, forum: true, unreadCount: topic.unreadCount, markedUnread: !!dialog.unreadMark,
       readInboxMaxId: topic.readInboxMaxId, readOutboxMaxId: topic.readOutboxMaxId,
       topMessageId: topic.topMessage, asOf }
   }
@@ -49,7 +49,7 @@ export async function unreadPage(client: TelegramClient, peer: Api.TypeInputPeer
   const state = await readState(client, peer, chatId, topicId)
   if (state.forum && topicId === undefined) throw new HttpError(409, 'Choose a forum topicId from get-telegram-read-status before fetching unread messages.', 'topic_required')
   const boundary = Math.min(throughId ?? state.topMessageId, state.topMessageId)
-  const minId = Math.max(afterId ?? state.readInboxMaxId, state.readInboxMaxId)
+  const minId = Math.max(afterId ?? state.readInboxMaxId, state.readInboxMaxId, 'chatReadInboxMaxId' in state ? state.chatReadInboxMaxId ?? 0 : 0)
   const page: Api.TypeMessage[] = await client.getMessages(peer, { limit: limit + 1, minId, maxId: boundary + 1, reverse: true, ...(topicId !== undefined && { replyTo: topicId }) })
   const rows = page.filter((m): m is Api.Message | Api.MessageService => (m instanceof Api.Message || m instanceof Api.MessageService) && markedId(m.peerId) === chatId && m.id > minId && m.id <= boundary
     && (topicId === undefined || topicOf(m) === topicId))
@@ -79,7 +79,23 @@ export async function forumTopics(client: TelegramClient, peer: Api.TypeInputPee
   const hasMore = result.topics.length === 100
   return { topics: topics.map(t => ({ topicId: t.id, title: t.title, unreadCount: t.unreadCount,
     readInboxMaxId: t.readInboxMaxId, topMessageId: t.topMessage })), hasMoreTopics: hasMore,
-    ...(hasMore && last && { nextTopicOffset: { date: lastMessage && 'date' in lastMessage ? lastMessage.date : last.date,
+    ...(hasMore && last && { nextTopicOffset: { date: result.orderByCreateDate ? last.date : (lastMessage && 'date' in lastMessage ? lastMessage.date : last.date),
       id: last.topMessage, topic: last.id } }),
     note: 'Forum reads require topicId. Process and mark each topic separately; an aggregate zero is not proof that every topic is read.' }
+}
+
+/** A topic read may leave Telegram's aggregate dialog badge behind. Only a
+ * complete, zero-unread topic scan permits advancing the aggregate boundary.
+ * New channel IDs are monotonic, so a later arrival stays beyond maxId. */
+export async function allForumTopicsRead(client: TelegramClient, peer: Api.TypeInputPeer): Promise<boolean> {
+  let offset: { date: number, id: number, topic: number } | undefined
+  for (let page = 0; page < 100; page++) {
+    const result = await forumTopics(client, peer, offset)
+    if (result.topics.some(t => !Number.isInteger(t.unreadCount) || t.unreadCount !== 0)) return false
+    if (!result.hasMoreTopics) return true
+    const next = result.nextTopicOffset
+    if (!next || JSON.stringify(next) === JSON.stringify(offset)) return false
+    offset = next
+  }
+  return false
 }

@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Api } from 'teleproto'
-import { readState, markRead, unreadPage } from '../src/read-state.ts'
+import { readState, markRead, unreadPage, forumTopics } from '../src/read-state.ts'
 import { SessionManager } from '../src/sessions.ts'
 import { SyncStore } from '../src/sync/store.ts'
 import { createBridgeServer } from '../src/http.ts'
@@ -242,4 +242,50 @@ test('forum unread window refuses chat-wide ambiguity and filters wrong-topic me
 test('Telegram false acceptance is an error rather than reported success', async () => {
   await assert.rejects(markRead(client(async () => false), forumPeer, 12), /not accept/)
   await assert.rejects(markRead(client(async () => false), forumPeer, 12, 5), /not accept/)
+})
+
+
+test('forum topic pagination respects Telegram creation-date ordering', async () => {
+  const topics = Array.from({ length: 100 }, (_, i) => new Api.ForumTopic({ id: i + 1, date: 1000 + i, topMessage: 2000 + i }))
+  const c = client(async () => ({ topics, orderByCreateDate: true, messages: [new Api.Message({ id: 2099, date: 9999 })] }))
+  const result = await forumTopics(c, forumPeer)
+  assert.equal(result.hasMoreTopics, true)
+  assert.deepEqual(result.nextTopicOffset, { date: 1099, id: 2099, topic: 100 })
+})
+
+test('forum fetch honors the global read cursor as well as the older topic cursor', async () => {
+  const c = forumClient()
+  let opts
+  c.getMessages = async (_, options) => { opts = options; return [] }
+  const invoke = c.invoke
+  c.invoke = async r => {
+    const result = await invoke(r)
+    if (r instanceof Api.messages.GetPeerDialogs) result.dialogs[0].readInboxMaxId = 14
+    return result
+  }
+  await unreadPage(c, forumPeer, forumId, 10, undefined, undefined, 5)
+  assert.equal(opts.minId, 14)
+})
+test('aggregate forum badge reconciles only when every topic is already read', async t => {
+  t.mock.method(SyncStore.prototype, 'chat', async () => ({ access_hash: '2' }))
+  t.mock.method(SyncStore.prototype, 'updateReadSnapshot', async () => {})
+  for (const otherUnread of [0, 2]) {
+    const { manager } = managerFixture()
+    let global = 10, topic = 10
+    const calls = []
+    manager.runtime = () => ({})
+    manager.connectedClient = () => client(async r => {
+      calls.push(r)
+      if (r instanceof Api.messages.ReadDiscussion) { topic = r.readMaxId; return true }
+      if (r instanceof Api.channels.ReadHistory) { global = r.maxId; return true }
+      if (r instanceof Api.messages.GetForumTopicsByID) return { topics: [new Api.ForumTopic({ id: 5, topMessage: 12, readInboxMaxId: topic, unreadCount: 12 - topic })] }
+      if (r instanceof Api.messages.GetForumTopics) return { topics: [new Api.ForumTopic({ id: 5, unreadCount: 12 - topic }), new Api.ForumTopic({ id: 6, unreadCount: otherUnread })], messages: [] }
+      const d = dialog(); d.peer = new Api.PeerChannel({ channelId: 7n }); d.readInboxMaxId = global; d.unreadCount = 12 - global + otherUnread
+      return { dialogs: [d], chats: [new Api.Channel({ id: 7n, forum: true })] }
+    })
+    const state = await manager.changeReadState('s', forumId, 12, 5)
+    assert.equal(calls.some(r => r instanceof Api.channels.ReadHistory), otherUnread === 0)
+    assert.equal(state.chatFullyRead, otherUnread === 0)
+    assert.equal(global, otherUnread === 0 ? 12 : 10)
+  }
 })
