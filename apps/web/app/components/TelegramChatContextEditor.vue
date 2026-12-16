@@ -55,19 +55,19 @@ async function save() {
       <h3 class="font-medium">{{ title }} · {{ selected }}</h3>
       <div class="grid gap-3 sm:grid-cols-2">
         <label class="space-y-1">Business<Input v-model="profile.business" maxlength="120" /></label>
-        <label class="space-y-1">Relationship<select v-model="profile.relationship" class="block w-full rounded border p-2"><option v-for="value in ['unknown', 'partner', 'team', 'client', 'vendor', 'personal', 'bot']" :key="value">{{ value }}</option></select></label>
+        <label class="space-y-1">Relationship<select aria-label="Relationship" v-model="profile.relationship" class="block w-full rounded border p-2"><option v-for="value in ['unknown', 'partner', 'team', 'client', 'vendor', 'personal', 'bot']" :key="value">{{ value }}</option></select></label>
         <label class="space-y-1">Your role<Input v-model="profile.userRole" maxlength="160" /></label>
         <label class="space-y-1">Their role<Input v-model="profile.contactRole" maxlength="160" /></label>
-        <label class="space-y-1">Priority<select v-model="profile.priority" class="block w-full rounded border p-2"><option v-for="value in ['normal', 'important', 'critical']" :key="value">{{ value }}</option></select></label>
-        <label class="space-y-1">Read preference<select v-model="profile.readPolicy" class="block w-full rounded border p-2"><option value="review-first">Review before deciding</option><option value="keep-unread">Keep unread for follow-up</option><option value="routine-after-review">Routine: clear only after review and authorization</option></select></label>
+        <label class="space-y-1">Priority<select aria-label="Priority" v-model="profile.priority" class="block w-full rounded border p-2"><option v-for="value in ['normal', 'important', 'critical']" :key="value">{{ value }}</option></select></label>
+        <label class="space-y-1">Read preference<select aria-label="Read preference" v-model="profile.readPolicy" class="block w-full rounded border p-2"><option value="review-first">Review before deciding</option><option value="keep-unread">Keep unread for follow-up</option><option value="routine-after-review">Routine: clear only after review and authorization</option></select></label>
         <label class="space-y-1">Reply tone<Input v-model="profile.tone" maxlength="400" /></label>
         <label class="space-y-1">Task system to check<Input v-model="profile.taskSource" placeholder="For example, Skynet" maxlength="160" /></label>
         <label class="space-y-1">Private follow-up chat ID (optional)<Input v-model="profile.privateChatId" placeholder="Leave blank if uncertain" /></label>
         <label class="space-y-1">Core group chat ID (optional)<Input v-model="profile.coreGroupChatId" placeholder="Leave blank if uncertain" /></label>
       </div>
-      <label class="block space-y-1">Context summary<Textarea v-model="profile.summary" maxlength="2000" /></label>
-      <label class="block space-y-1">Evidence and uncertainties<Textarea v-model="profile.evidence" maxlength="1000" /></label>
-      <label class="block space-y-1">Verification<select v-model="profile.verification" class="block w-full rounded border p-2"><option value="suggested">Tentative — ask me when uncertain</option><option value="confirmed">I confirm these facts</option></select></label>
+      <label class="block space-y-1">Context summary<textarea v-model="profile.summary" aria-label="Context summary" maxlength="2000" rows="4" class="block w-full rounded border bg-background p-2" /></label>
+      <label class="block space-y-1">Evidence and uncertainties<textarea v-model="profile.evidence" aria-label="Evidence and uncertainties" maxlength="1000" rows="3" class="block w-full rounded border bg-background p-2" /></label>
+      <label class="block space-y-1">Verification<select aria-label="Verification" v-model="profile.verification" class="block w-full rounded border p-2"><option value="suggested">Tentative — ask me when uncertain</option><option value="confirmed">I confirm these facts</option></select></label>
       <p class="text-sm text-muted-foreground">Ani should keep blockers, unanswered questions and decisions needing you for follow-up. A routine chat label never clears messages automatically. She must ask whether a reminder belongs privately or in the core group, and obtain sending approval.</p>
       <Button type="submit" :disabled="busy">Save chat context</Button>
       <p class="text-sm text-muted-foreground">{{ leaveWarning }} Mute and archive in Telegram if you want quiet without leaving. This screen does not leave any chats.</p>
