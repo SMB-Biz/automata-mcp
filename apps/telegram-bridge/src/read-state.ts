@@ -60,7 +60,7 @@ export async function unreadPage(client: TelegramClient, peer: Api.TypeInputPeer
   if (rows.length === 0 && afterId === undefined && boundary > 0 && state.unreadCount === 0
     && state.readInboxMaxId >= boundary
     && (state.markedUnread || (topicId !== undefined && 'chatReadInboxMaxId' in state && (state.chatReadInboxMaxId ?? 0) < boundary))) {
-    const checked = await client.getMessages(peer, { ids: [boundary] })
+    const checked: Api.TypeMessage[] = await client.getMessages(peer, { ids: [boundary] })
     const target = checked.find(m => (m instanceof Api.Message || m instanceof Api.MessageService)
       && m.id === boundary && markedId(m.peerId) === chatId && (topicId === undefined || topicOf(m) === topicId))
     if (target instanceof Api.Message || target instanceof Api.MessageService) {
