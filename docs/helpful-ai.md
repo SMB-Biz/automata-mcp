@@ -239,3 +239,30 @@ message. An important or unresolved message and every later message stay unread;
 a later harmless message never authorizes jumping across an unresolved one.
 Receipts remain bound to account/token/chat/topic/message/expiry. No new tool
 permission, provider-confirmation bypass or sending authorization is introduced.
+
+### Telegram attachment evidence
+
+Enable the existing opt-in `download-telegram-media` on the current token; no
+new Telegram pairing is needed. It accepts one `messageId` or 1–5 `messageIds`
+within a permitted chat. Every item retains consent/chat checks and fresh
+Telegram message identity validation. Captions, sender attribution, timestamps,
+filename, MIME, exact downloaded size and SHA-256 accompany the original bytes.
+Partial batch failures are explicit; no content, file URLs or secrets enter logs.
+
+Native MCP image/audio and embedded original files share a 5 MiB default batch
+response budget. `analysis` defaults true: local FFmpeg creates up to four JPEG
+video frames (customizable `videoAtSeconds`) and bounded WAV audio segments
+(`offsetSeconds`, `durationSeconds`, maximum 120 seconds); Poppler renders the
+first three PDF pages. Preview coverage is reported and never implies full-file
+analysis. Text documents also expose at most 20,000 characters as untrusted text.
+Originals exceeding the remaining budget are explicitly omitted, with the
+existing authenticated ten-minute URL where configured. Those links still need
+the same bearer token and cannot be automatically fetched by ChatGPT path-token
+clients. No public media URL or credential-in-URL workaround is introduced.
+
+One media slot covers the sequential batch until response delivery. Input byte
+caps, rate limits, bounded decoder time, disabled decoder network protocols and
+temporary-file cleanup are enforced. Files are never executed or permanently
+archived. Deleted, expired, self-destructing, oversized and inaccessible media
+fail clearly. Downloads do not change Telegram read status. Reports should cite
+chat/message IDs, timestamp, original hash and actual preview coverage.

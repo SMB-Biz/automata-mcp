@@ -567,6 +567,27 @@ export async function telegramMessageMedia(
   return row ? row.media_type : undefined
 }
 
+/** Exact scoped attachment provenance; never an account-wide lookup. */
+export async function telegramAttachmentContext(instance: AppInstance, chatId: string, messageId: number) {
+  assertTelegramChatId(chatId)
+  const { query } = await telegramDbFor(instance)
+  const sessionId = sessionIdOf(instance)
+  const [row] = await guarded('read attachment context', () => query(sql => sql<MessageDbRow[]>`
+    SELECT m.message_id::text, m.sender_id::text, m.from_me, m.date, m.edit_date, m.text,
+      m.media_type, m.grouped_id::text, m.topic_id::text,
+      u.first_name, u.last_name, u.username AS user_username, sc.title AS sender_chat_title
+    FROM telegram.messages m
+    LEFT JOIN telegram.users u ON u.session_id = m.session_id AND u.user_id = m.sender_id
+    LEFT JOIN telegram.chats sc ON sc.session_id = m.session_id AND sc.chat_id = m.sender_id AND m.sender_id < 0
+    WHERE m.session_id = ${sessionId} AND m.chat_id = ${chatId} AND m.message_id = ${messageId}
+      AND m.deleted_at IS NULL LIMIT 1`))
+  if (!row) return undefined
+  return { chatId, messageId, timestamp: row.date.toISOString(), fromMe: row.from_me,
+    ...authorOf(row), ...(row.sender_id && { senderId: row.sender_id }),
+    ...(row.text && { caption: row.text }), ...(row.edit_date && { editedAt: row.edit_date.toISOString() }),
+    ...(row.grouped_id && { albumId: row.grouped_id }), ...(row.topic_id && { topicId: Number(row.topic_id) }) }
+}
+
 /**
  * One chat as the token scope picker and the chats dialog render it — the shape
  * they already use for WhatsApp, with the Telegram chat id in `jid`. One shape

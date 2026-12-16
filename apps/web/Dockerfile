@@ -42,6 +42,7 @@ RUN cd apps/web && pnpm exec nuxt build
 
 # ── runtime ──────────────────────────────────────────────────────────────────
 FROM node:22.23.2-alpine AS runtime
+RUN apk add --no-cache ffmpeg poppler-utils
 WORKDIR /app
 ENV NODE_ENV=production
 # NITRO_PORT is deliberately NOT set. Nitro resolves `NITRO_PORT || PORT`, so

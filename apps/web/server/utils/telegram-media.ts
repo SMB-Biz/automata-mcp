@@ -68,6 +68,9 @@ export async function openTelegramMedia(
     const status = httpStatusOf(error)
     const data = (error as { data?: { error?: unknown, size?: unknown } } | undefined)?.data
     const said = data?.error
+    if (typeof said === 'string' && /FILE_REFERENCE_(EXPIRED|INVALID|EMPTY)/.test(said)) {
+      throw createError({ statusCode: 410, message: 'Telegram media reference expired after refresh. Request the attachment again; the original may no longer be available.' })
+    }
     if (status === 413) {
       throw createError({
         statusCode: 413,
@@ -123,7 +126,15 @@ export async function downloadTelegramMedia(
   messageId: number,
   maxBytes: number,
 ): Promise<{ meta: MediaMeta, file: MediaFile }> {
-  return await withMediaSlot(auth.instance.id, async () => {
+  return await withMediaSlot(auth.instance.id, () => downloadTelegramMediaInSlot(auth, chatId, messageId, maxBytes))
+}
+
+/** Internal only: caller must hold one media slot for the entire batch response. */
+export async function downloadTelegramMediaInSlot(
+  auth: TelegramAuth, chatId: string, messageId: number, maxBytes: number,
+): Promise<{ meta: MediaMeta, file: MediaFile }> {
+    // Recheck scope for every attachment, including calls outside the tool.
+    await findTelegramMedia(auth, chatId, messageId)
     const cap = Math.min(maxBytes, BRIDGE_MEDIA_MAX_BYTES)
     const { meta, body } = await openTelegramMedia(auth, chatId, messageId, Math.max(cap, telegramMediaMaxBytes()), requestAbortSignal())
     // The bridge's reported size (exact for a document) decides before a byte
@@ -145,7 +156,6 @@ export async function downloadTelegramMedia(
       meta: { ...meta, size: data.length },
       file: { data, mimeType: meta.mimeType, ...(meta.fileName && { fileName: meta.fileName }) },
     }
-  })
 }
 
 function decodeHeader(value: string | null): string | undefined {
