@@ -4,17 +4,17 @@ import vm from 'node:vm'
 import { readFileSync } from 'node:fs'
 import ts from 'typescript'
 import { z } from 'zod'
-import { telegramAttachmentBlocks, telegramAttachmentHash } from '../server/utils/telegram-attachment-result.ts'
+import { telegramAttachmentBlocks, telegramAttachmentHash, telegramAttachmentByteCost } from '../server/utils/telegram-attachment-result.ts'
 
-function harness({ deny = false, fail = 0, budget = 100, preview = false } = {}) {
+function harness({ deny = false, fail = 0, budget = 100, preview = false, voice = false } = {}) {
   const calls = []
-  const file = { data: Buffer.from('actual bytes'), mimeType: preview ? 'video/mp4' : 'image/jpeg', fileName: 'evidence.jpg' }
+  const file = { data: Buffer.from('actual bytes'), mimeType: voice ? 'audio/ogg' : preview ? 'video/mp4' : 'image/jpeg', fileName: 'evidence.jpg' }
   const source = readFileSync(new URL('../server/mcp/tools/telegram/download-telegram-media.ts', import.meta.url), 'utf8')
   const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
   const exports = {}
-  const previewModule = { telegramMediaPreview: async () => [{ atSeconds: 2, file: { ...file, mimeType: 'image/jpeg' } }] }
+  const previewModule = { telegramMediaPreview: async () => [{ atSeconds: 2, file: { ...file, mimeType: voice ? 'audio/wav' : 'image/jpeg' }, ...(voice && { transcript: { text: 'actual speech transcript', engine: 'local test', language: 'en', warning: 'machine-generated' } }) }] }
   vm.runInNewContext(js, { exports, z, Set, JSON,
-    require: name => name === 'zod' ? { z } : name.endsWith('telegram-media-preview') ? previewModule : { telegramAttachmentBlocks, telegramAttachmentHash },
+    require: name => name === 'zod' ? { z } : name.endsWith('telegram-media-preview') ? previewModule : { telegramAttachmentBlocks, telegramAttachmentHash, telegramAttachmentByteCost },
     defineKindTool: d => d,
     useMcpAuth: () => ({ kind: 'telegram', scope: {}, instance: { id: 'instance' }, tokenId: 'token' }),
     assertChatAllowed: () => { if (deny) throw Object.assign(Error('denied'), { statusCode: 403 }) },
@@ -66,12 +66,23 @@ test('video frames are actual native images with explicit sampled coverage', asy
 test('audio is native audio; documents retain exact original bytes and unique identity', () => {
   const file = { data: Buffer.from('original'), mimeType: 'audio/wav' }
   assert.equal(telegramAttachmentBlocks(file, '42/1')[0].type, 'audio')
+  assert.equal(telegramAttachmentBlocks(file, '42/1')[1].type, 'resource')
+  assert.equal(telegramAttachmentByteCost(file), 2 * file.data.length)
+  assert.equal(telegramAttachmentBlocks(file, '42/preview', false).length, 1)
+  assert.equal(telegramAttachmentByteCost(file, false), file.data.length)
   const document = telegramAttachmentBlocks({ ...file, mimeType: 'application/pdf' }, '42/2')[0]
   assert.equal(document.type, 'resource'); assert.equal(Buffer.from(document.resource.blob, 'base64').toString(), 'original')
   assert.notEqual(document.resource.uri, telegramAttachmentBlocks({ ...file, mimeType: 'application/pdf' }, '42/3')[0].resource.uri)
 })
+test('voice transcript and original file survive a client omitting native audio blocks', async () => {
+  const r = await harness({ voice: true }).run({ chatId: '42', messageId: 1 })
+  const withoutAudio = r.content.filter(c => c.type !== 'audio')
+  assert.equal(JSON.parse(withoutAudio[0].text).attachments[0].transcripts[0].text, 'actual speech transcript')
+  assert.equal(Buffer.from(withoutAudio.find(c => c.type === 'resource').resource.blob, 'base64').toString(), 'actual bytes')
+  assert.equal(metadata(r).inlineBytes, 36)
+})
 test('reject ambiguous IDs, oversized batch and unbounded preview options', async () => {
   const h = harness()
   for (const args of [{}, { messageId: 1, messageIds: [2] }]) await assert.rejects(h.run({ chatId: '42', ...args }), /exactly one/)
-  for (const args of [{ messageIds: [1, 2, 3, 4, 5, 6] }, { messageId: 1, durationSeconds: 121 }, { messageId: 1, videoAtSeconds: [-1] }]) await assert.rejects(async () => h.run({ chatId: '42', ...args }))
+  for (const args of [{ messageIds: [1, 2, 3, 4, 5, 6] }, { messageId: 1, durationSeconds: 121 }, { messageId: 1, videoAtSeconds: [-1] }, { messageId: 1, language: 'en;curl' }]) await assert.rejects(async () => h.run({ chatId: '42', ...args }))
 })

@@ -297,3 +297,20 @@ are not automatically version-backfilled; fresh downloads bypass stale cache.
 `get-telegram-status.archive` reports checked/archived/unavailable counts, budget,
 initial chat coverage and pause/errors. "Archived" never means "analyzed". A full
 history import can be complete while attachment archival is still in progress.
+
+### Voice notes when ChatGPT omits native audio blocks
+
+Original audio is returned both as native MCP audio and an embedded downloadable
+file, with both copies counted in the inline budget. Analysis WAV audio is native
+audio; local whisper.cpp transcription also returns ordinary text metadata so a
+client that omits audio blocks can still analyze the actual speech. The source
+release is pinned to commit 96ec4d9823e9d0211944172da35f9f29134af990 and the
+multilingual tiny model is verified by SHA-256 at image build. A known public
+sample is transcribed during the Docker build. No external speech API, model
+account or audio upload is used; the runtime model is bundled in the image.
+
+`transcribe` defaults true for analyzed audio; `language` defaults auto and can
+be specified explicitly. Transcription covers only `offsetSeconds` through the
+requested duration (maximum 120 seconds), runs under a deadline, and is deleted
+with the temporary WAV. Output is marked machine-generated and may mishear names,
+numbers or language. Failure is explicit; no transcript is invented from captions.

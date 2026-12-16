@@ -12,6 +12,18 @@ ENV PATH=$PNPM_HOME:$PATH
 RUN corepack enable
 WORKDIR /app
 
+# Pinned local speech recognition. Audio never leaves this private service.
+FROM node:22.23.2-alpine AS speech
+RUN apk add --no-cache cmake g++ make git curl
+RUN git clone --depth 1 --branch v1.9.6 https://github.com/ggml-org/whisper.cpp /whisper \
+    && test "$(git -C /whisper rev-parse HEAD)" = "96ec4d9823e9d0211944172da35f9f29134af990" \
+    && cmake -S /whisper -B /whisper/build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF -DGGML_BACKEND_DL=OFF -DWHISPER_BUILD_TESTS=OFF \
+    && cmake --build /whisper/build --target whisper-cli --parallel 2
+RUN curl --fail --location --retry 3 https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.bin -o /whisper/ggml-tiny.bin \
+    && echo "be07e048e1e599ad46341c8d2a135645097a538221678b7acdd1b1919c6e1b21  /whisper/ggml-tiny.bin" | sha256sum -c - \
+    && /whisper/build/bin/whisper-cli -m /whisper/ggml-tiny.bin -f /whisper/samples/jfk.wav -otxt -of /whisper/smoke -l en -t 2 \
+    && grep -qi country /whisper/smoke.txt
+
 
 # ── deps ─────────────────────────────────────────────────────────────────────
 FROM base AS deps
@@ -55,6 +67,10 @@ ENV NITRO_HOST=::
 
 # The Nitro output is self-contained; no node_modules needed.
 COPY --from=build /app/apps/web/.output ./.output
+COPY --from=speech /whisper/build/bin/whisper-cli /usr/local/bin/whisper-cli
+COPY --from=speech /whisper/ggml-tiny.bin /opt/whisper/ggml-tiny.bin
+COPY --from=speech /whisper/LICENSE /opt/whisper/LICENSE
+RUN whisper-cli --help >/dev/null 2>&1
 
 USER node
 EXPOSE 3000
