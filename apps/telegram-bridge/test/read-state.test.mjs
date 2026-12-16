@@ -292,3 +292,24 @@ test('aggregate forum badge reconciles only when every topic is already read', a
     assert.equal(calls.filter(r => r instanceof Api.messages.ReadDiscussion).length, topicWrites)
   }
 })
+
+test('stale aggregate badge can recheck an exact already-read topic boundary without fetching newer messages', async () => {
+  for (const variant of ['valid', 'newer', 'wrong-chat', 'wrong-topic', 'missing']) {
+    const c = forumClient()
+    await markRead(c, forumPeer, 15, 5)
+    let exact
+    c.getMessages = async (_, opts) => {
+      if (!opts.ids) return []
+      exact = opts.ids
+      if (variant === 'missing') return []
+      return [new Api.Message({ id: variant === 'newer' ? 16 : 15,
+        peerId: new Api.PeerChannel({ channelId: variant === 'wrong-chat' ? 99n : 7n }), date: 100, message: 'test',
+        replyTo: new Api.MessageReplyHeader({ forumTopic: true, replyToTopId: variant === 'wrong-topic' ? 6 : 5, replyToMsgId: 5 }) })]
+    }
+    const page = await unreadPage(c, forumPeer, forumId, 1, undefined, undefined, 5)
+    assert.deepEqual(exact, [15])
+    assert.equal(page.messages.length, variant === 'valid' ? 1 : 0)
+    assert.equal(page.recheckedReadBoundary, variant === 'valid')
+    assert.equal(page.throughId, 15)
+  }
+})
