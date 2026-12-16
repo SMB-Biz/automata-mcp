@@ -57,7 +57,8 @@ export async function unreadPage(client: TelegramClient, peer: Api.TypeInputPeer
   // reconciliation. A receipt still requires a real fetched message; never
   // fabricate one from a status counter or move beyond the pinned boundary.
   let recheckedReadBoundary = false
-  if (rows.length === 0 && afterId === undefined && boundary > 0 && state.unreadCount === 0
+  if (rows.length === 0 && afterId === undefined && boundary > 0
+    && (state.unreadCount === 0 || (throughId !== undefined && throughId <= state.readInboxMaxId))
     && state.readInboxMaxId >= boundary
     && (state.markedUnread || (topicId !== undefined && 'chatReadInboxMaxId' in state && (state.chatReadInboxMaxId ?? 0) < boundary))) {
     const checked: Api.TypeMessage[] = await client.getMessages(peer, { ids: [boundary] })
@@ -99,14 +100,15 @@ export async function forumTopics(client: TelegramClient, peer: Api.TypeInputPee
     note: 'Forum reads require topicId. Process and mark each topic separately; an aggregate zero is not proof that every topic is read.' }
 }
 
-/** A topic read may leave Telegram's aggregate dialog badge behind. Only a
- * complete, zero-unread topic scan permits advancing the aggregate boundary.
- * New channel IDs are monotonic, so a later arrival stays beyond maxId. */
-export async function allForumTopicsRead(client: TelegramClient, peer: Api.TypeInputPeer): Promise<boolean> {
+/** A complete scan must prove no topic has unread messages at or below the
+ * optional processed boundary. Without one, every topic must be fully read.
+ * New channel IDs are monotonic, so later arrivals stay beyond that boundary. */
+export async function allForumTopicsRead(client: TelegramClient, peer: Api.TypeInputPeer, throughId?: number): Promise<boolean> {
   let offset: { date: number, id: number, topic: number } | undefined
   for (let page = 0; page < 100; page++) {
     const result = await forumTopics(client, peer, offset)
-    if (result.topics.some(t => !Number.isInteger(t.unreadCount) || t.unreadCount !== 0)) return false
+    if (result.topics.some(t => !Number.isInteger(t.unreadCount) || t.unreadCount < 0
+      || (t.unreadCount !== 0 && (throughId === undefined || !Number.isInteger(t.readInboxMaxId) || t.readInboxMaxId < throughId)))) return false
     if (!result.hasMoreTopics) return true
     const next = result.nextTopicOffset
     if (!next || JSON.stringify(next) === JSON.stringify(offset)) return false

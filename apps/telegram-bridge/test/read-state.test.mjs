@@ -349,3 +349,41 @@ test('forum follow-up badge clears only after every topic is read through the pr
     assert.equal(state.verifiedThroughId, 12)
   }
 })
+
+test('forum aggregate read advances through checked prefix while a newer arrival stays unread', async t => {
+  t.mock.method(SyncStore.prototype, 'chat', async () => ({ access_hash: '2' }))
+  t.mock.method(SyncStore.prototype, 'updateReadSnapshot', async () => {})
+  for (const otherUnread of [false, true]) {
+    const { manager } = managerFixture()
+    let global = 10, topic = 10
+    manager.runtime = () => ({})
+    manager.connectedClient = () => client(async r => {
+      if (r instanceof Api.messages.ReadDiscussion) { topic = r.readMaxId; return true }
+      if (r instanceof Api.channels.ReadHistory) { global = r.maxId; return true }
+      if (r instanceof Api.messages.GetForumTopicsByID) return { topics: [new Api.ForumTopic({ id: 5, topMessage: 13, readInboxMaxId: topic, unreadCount: 13 - topic })] }
+      if (r instanceof Api.messages.GetForumTopics) return { topics: [new Api.ForumTopic({ id: 5, readInboxMaxId: topic, unreadCount: 13 - topic }), new Api.ForumTopic({ id: 6, readInboxMaxId: 10, unreadCount: otherUnread ? 1 : 0 })], messages: [] }
+      const d = dialog(); d.peer = new Api.PeerChannel({ channelId: 7n }); d.topMessage = 13; d.readInboxMaxId = global; d.unreadCount = 13 - global + (otherUnread ? 1 : 0)
+      return { dialogs: [d], chats: [new Api.Channel({ id: 7n, forum: true })] }
+    })
+    const state = await manager.changeReadState('s', forumId, 12, 5)
+    assert.equal(global, otherUnread ? 10 : 12)
+    assert.equal(state.unreadCount, 1)
+    assert.equal(state.chatUnreadCount, otherUnread ? 4 : 1)
+    assert.equal(state.chatFullyRead, false)
+    assert.equal(state.verifiedThroughId, 12)
+  }
+})
+
+test('forum stale aggregate can recheck an explicit processed boundary without fetching newer unread content', async () => {
+  const c = forumClient()
+  await markRead(c, forumPeer, 12, 5)
+  c.getMessages = async (_, opts) => {
+    assert.deepEqual(opts.ids, [12])
+    return [new Api.Message({ id: 12, peerId: new Api.PeerChannel({ channelId: 7n }), date: 100, message: 'test', replyTo: new Api.MessageReplyHeader({ forumTopic: true, replyToTopId: 5, replyToMsgId: 5 }) })]
+  }
+  const page = await unreadPage(c, forumPeer, forumId, 10, undefined, 12, 5)
+  assert.equal(page.unreadCount, 3)
+  assert.equal(page.recheckedReadBoundary, true)
+  assert.deepEqual(page.messages.map(m => m.messageId), [12])
+  assert.equal(page.throughId, 12)
+})

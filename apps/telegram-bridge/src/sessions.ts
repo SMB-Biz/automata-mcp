@@ -734,9 +734,10 @@ export class SessionManager {
     let allTopicsRead: boolean | undefined
     if (topicId !== undefined && maxId !== undefined) {
       allTopicsRead = await allForumTopicsRead(client, peer)
-      // Telegram keeps independent topic and aggregate cursors. Never advance
-      // the aggregate across another topic's unprocessed unread messages.
-      if (allTopicsRead && aggregate.readInboxMaxId < maxId) {
+      // Reconcile only the processed prefix, even if newer unread arrivals
+      // exist. A complete scan must prove no topic has unread <= maxId.
+      const topicsReadThrough = allTopicsRead || await allForumTopicsRead(client, peer, maxId)
+      if (topicsReadThrough && aggregate.readInboxMaxId < maxId) {
         await markRead(client, peer, maxId)
         aggregate = await readState(client, peer, chatId)
         if (aggregate.readInboxMaxId < maxId) throw new HttpError(502, 'Topic read verified, but aggregate boundary is not confirmed.', 'read_unverified')
