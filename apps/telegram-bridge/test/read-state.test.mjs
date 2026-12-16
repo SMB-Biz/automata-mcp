@@ -287,5 +287,8 @@ test('aggregate forum badge reconciles only when every topic is already read', a
     assert.equal(calls.some(r => r instanceof Api.channels.ReadHistory), otherUnread === 0)
     assert.equal(state.chatFullyRead, otherUnread === 0)
     assert.equal(global, otherUnread === 0 ? 12 : 10)
+    const topicWrites = calls.filter(r => r instanceof Api.messages.ReadDiscussion).length
+    await manager.changeReadState('s', forumId, 12, 5)
+    assert.equal(calls.filter(r => r instanceof Api.messages.ReadDiscussion).length, topicWrites)
   }
 })

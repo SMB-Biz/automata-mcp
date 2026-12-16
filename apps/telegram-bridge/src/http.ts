@@ -386,6 +386,7 @@ export function createBridgeServer(manager: SessionManager, config: BridgeConfig
     }
     catch (error) {
       if (error instanceof HttpError) {
+        console.warn(JSON.stringify({ event: 'telegram_request_failed', route: route.label, status: error.status, code: error.code }))
         return send(res, { status: error.status, body: { ...error.details, error: error.message, ...(error.code && { code: error.code }) } })
       }
       console.error(`[http] ${route.label} failed: ${describeError(error)}`)

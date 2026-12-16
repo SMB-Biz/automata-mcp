@@ -719,7 +719,7 @@ export class SessionManager {
       throw new HttpError(409, 'Forum reads require a topicId and matching topic receipt.', 'topic_required')
     }
     if (maxId === undefined) await client.invoke(new Api.messages.MarkDialogUnread({ peer, unread: true }))
-    else await markRead(client, peer, maxId, topicId)
+    else if (before.readInboxMaxId < maxId) await markRead(client, peer, maxId, topicId)
     let state = await readState(client, peer, chatId, topicId)
     if (maxId === undefined ? !state.markedUnread : (!Number.isInteger(state.readInboxMaxId) || state.readInboxMaxId < maxId)) {
       throw new HttpError(502, 'Telegram has not confirmed the requested read state. Outcome unverified; recheck before reporting success.', 'read_unverified')

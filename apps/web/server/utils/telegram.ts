@@ -500,7 +500,8 @@ export function relayBridgeError(error: unknown, action: string): never {
     throw createError({ statusCode: 503, message: telegramNotConfiguredMessage(action) })
   }
   const message = (error as { data?: { error?: unknown } } | undefined)?.data?.error
-  if (status !== undefined && [400, 404, 409, 422, 429].includes(status) && typeof message === 'string') {
+  const readVerificationError = status === 502 && ['read_unverified', 'read_rejected'].includes(String((error as { data?: { code?: string } })?.data?.code))
+  if (status !== undefined && ([400, 404, 409, 422, 429].includes(status) || readVerificationError) && typeof message === 'string') {
     throw createError({ statusCode: status, message })
   }
   console.error(`[telegram] could not ${action}: bridge answered ${status ?? (error as Error | undefined)?.message ?? 'nothing'}`)
