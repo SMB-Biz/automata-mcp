@@ -131,3 +131,22 @@ test('failed live listing never presents its stale snapshot as a current count',
   assert.equal(page.chats[0].unreadCountSnapshot, 99)
   assert.equal(page.chats[0].unreadCountSource, 'unavailable')
 })
+
+test('per-message receipts permit a checked safe prefix without authorizing a later important message', async () => {
+  const h = harness('read-unread-telegram-messages', { unreadMessages: async () => ({ messages: [{ messageId: 11 }, { messageId: 12 }, { messageId: 13 }], hasMore: false, topicId: 5 }) })
+  const page = await h.call({ chatId: '42', topicId: 5 })
+  const written = []
+  const w = harness('mark-telegram-read', { markRead: async (...args) => { written.push(args); return { verified: true } } })
+  const safeReceipt = page.messages[1].readReceipt
+  await w.call({ chatId: '42', topicId: 5, messageId: 12, readReceipt: safeReceipt })
+  assert.deepEqual(written, [['42', 12, 5]])
+  await assert.rejects(w.call({ chatId: '42', topicId: 5, messageId: 13, readReceipt: safeReceipt }), /valid receipt/)
+  await assert.rejects(w.call({ chatId: '42', topicId: 6, messageId: 12, readReceipt: safeReceipt }), /valid receipt/)
+  assert.equal(page.readReceipt, page.messages[2].readReceipt)
+})
+test('empty unread pages never create a safe-prefix receipt', async () => {
+  const h = harness('read-unread-telegram-messages', { unreadMessages: async () => ({ messages: [], hasMore: false }) })
+  const page = await h.call({ chatId: '42' })
+  assert.equal(page.readReceipt, undefined)
+  assert.equal(page.messages.length, 0)
+})

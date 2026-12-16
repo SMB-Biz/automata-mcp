@@ -5,7 +5,7 @@ import { verifyTelegramReadReceipt } from '~~/server/utils/telegram-read-receipt
 export default defineKindTool({
   name: 'mark-telegram-read', kind: 'telegram', category: 'write',
   title: 'Mark Telegram read', summary: 'Marks only the processed message boundary as read.',
-  description: 'Change real Telegram read state only after explicit user approval and successful processing. Supply the exact last messageId and readReceipt returned by read-unread-telegram-messages. Never use a newer id or a zero/all-messages boundary. For forums supply the same topicId used for the unread fetch; receipts cannot cross topics. Success confirms only verifiedThroughId, not that newer messages or other topics are read. This may send read receipts to participants.',
+  description: 'Change real Telegram read state only after explicit user approval and successful processing. Supply the exact last consecutively processed messageId and that message’s readReceipt from read-unread-telegram-messages. This can mark only a safe prefix; stop before any message still needing user attention. The page-level receipt is only for its last returned message. Never use a newer id or a zero/all-messages boundary. For forums supply the same topicId used for the unread fetch; receipts cannot cross topics. Success confirms only verifiedThroughId, not that newer messages or other topics are read. This may send read receipts to participants.',
   optIn: true,
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   inputSchema: { chatId: chat, topicId: z.number().int().positive().max(2147483647).optional(), messageId: z.number().int().positive().max(2147483647), readReceipt: z.string().max(1000) },

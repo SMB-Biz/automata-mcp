@@ -227,3 +227,15 @@ metadata scan proves every topic has zero unread messages. Otherwise the other
 topics and aggregate cursor remain untouched.
 An API false result or unchanged read boundary fails rather than claiming success.
 No zero/all-message boundary or newest-message substitution is permitted.
+
+
+### Safe prefixes in mixed unread pages
+
+Each message returned by read-unread-telegram-messages carries an exact-boundary
+readReceipt. The page-level receipt still corresponds to its final message and
+serves pagination. After the owner-authorized triage, Ani can mark only the
+consecutively checked harmless prefix using the receipt on its final safe
+message. An important or unresolved message and every later message stay unread;
+a later harmless message never authorizes jumping across an unresolved one.
+Receipts remain bound to account/token/chat/topic/message/expiry. No new tool
+permission, provider-confirmation bypass or sending authorization is introduced.
