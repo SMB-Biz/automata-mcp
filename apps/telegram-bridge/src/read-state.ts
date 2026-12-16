@@ -50,7 +50,7 @@ export async function unreadPage(client: TelegramClient, peer: Api.TypeInputPeer
   if (state.forum && topicId === undefined) throw new HttpError(409, 'Choose a forum topicId from get-telegram-read-status before fetching unread messages.', 'topic_required')
   const boundary = Math.min(throughId ?? state.topMessageId, state.topMessageId)
   const minId = Math.max(afterId ?? state.readInboxMaxId, state.readInboxMaxId, 'chatReadInboxMaxId' in state ? state.chatReadInboxMaxId ?? 0 : 0)
-  const page: Api.TypeMessage[] = await client.getMessages(peer, { limit: limit + 1, minId, maxId: boundary + 1, reverse: true, ...(topicId !== undefined && { replyTo: topicId }) })
+  const page: Api.TypeMessage[] = minId >= boundary ? [] : await client.getMessages(peer, { limit: limit + 1, minId, maxId: boundary + 1, reverse: true, ...(topicId !== undefined && { replyTo: topicId }) })
   const rows = page.filter((m): m is Api.Message | Api.MessageService => (m instanceof Api.Message || m instanceof Api.MessageService) && markedId(m.peerId) === chatId && m.id > minId && m.id <= boundary
     && (topicId === undefined || topicOf(m) === topicId))
   // Recheck an exact already-read message when a stale aggregate badge needs

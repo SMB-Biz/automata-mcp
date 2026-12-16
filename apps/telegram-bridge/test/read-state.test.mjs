@@ -299,7 +299,7 @@ test('stale aggregate badge can recheck an exact already-read topic boundary wit
     await markRead(c, forumPeer, 15, 5)
     let exact
     c.getMessages = async (_, opts) => {
-      if (!opts.ids) return []
+      if (!opts.ids) assert.fail('empty read window must not call the library history iterator')
       exact = opts.ids
       if (variant === 'missing') return []
       return [new Api.Message({ id: variant === 'newer' ? 16 : 15,
@@ -312,4 +312,13 @@ test('stale aggregate badge can recheck an exact already-read topic boundary wit
     assert.equal(page.recheckedReadBoundary, variant === 'valid')
     assert.equal(page.throughId, 15)
   }
+})
+
+
+test('a caught-up ordinary chat returns an empty unread window without a library history request', async () => {
+  const c = client(async () => { const d = dialog(); d.readInboxMaxId = d.topMessage; d.unreadCount = 0; return { dialogs: [d], chats: [] } })
+  c.getMessages = async () => assert.fail('empty history iterator can throw Request not set yet')
+  const page = await unreadPage(c, peer, '42', 10)
+  assert.equal(page.messages.length, 0)
+  assert.equal(page.hasMore, false)
 })
