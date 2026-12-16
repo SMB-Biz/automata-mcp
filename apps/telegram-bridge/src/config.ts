@@ -26,6 +26,7 @@ const schema = z.object({
   TELEGRAM_READER_ROLE: z.string().regex(/^[a-z_][a-z0-9_]{0,62}$/).optional(),
   TELEGRAM_TEST_SERVERS: z.enum(['true', 'false']).default('false'),
   TELEGRAM_BACKFILL_MAX_PER_CHAT: z.coerce.number().int().min(0).default(20000),
+  TELEGRAM_BACKFILL_MAX_STORAGE_MB: z.coerce.number().int().min(0).default(0),
   TELEGRAM_BACKFILL_DAYS: z.coerce.number().int().min(0).default(365),
   TELEGRAM_BACKFILL_BROADCAST: z.enum(['true', 'false']).default('false'),
   TELEGRAM_BACKFILL_PAGE_DELAY_MS: z.coerce.number().int().min(0).default(1000),
@@ -96,6 +97,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): BridgeConfig {
     testServers: e.TELEGRAM_TEST_SERVERS === 'true',
     backfill: {
       maxPerChat: e.TELEGRAM_BACKFILL_MAX_PER_CHAT,
+      maxStorageMb: e.TELEGRAM_BACKFILL_MAX_STORAGE_MB,
       days: e.TELEGRAM_BACKFILL_DAYS,
       includeBroadcast: e.TELEGRAM_BACKFILL_BROADCAST === 'true',
       pageDelayMs: e.TELEGRAM_BACKFILL_PAGE_DELAY_MS,

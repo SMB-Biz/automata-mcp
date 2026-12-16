@@ -48,7 +48,7 @@ interface StatusResponse {
    * `channelHistory` false: broadcast channels' older posts are imported only one
    * channel at a time, from the Chats list. Absent from an older bridge.
    */
-  sync?: { backfilling: boolean, pendingBackfill?: number, dialogsSyncedAt?: string, pausedUntil?: string, historyDays?: number, channelHistory?: boolean }
+  sync?: { backfilling: boolean, storagePaused?: boolean, maxPerChat?: number, pendingBackfill?: number, dialogsSyncedAt?: string, pausedUntil?: string, historyDays?: number, channelHistory?: boolean }
   /** Linking now fetches only recent history (`historyLimited`). Policy, not the linked account's fact. */
   historyLimitedByPlan?: boolean
 }
@@ -460,10 +460,14 @@ const hosted = useHosted()
         <!-- The bridge's figure — what this link actually uses, not the current
              plan, which changes nothing until the account is linked again. -->
         <template v-if="data?.sync?.historyDays !== undefined">
-          Older history reaches back {{ count.format(data.sync.historyDays) }}
-          {{ data.sync.historyDays === 1 ? 'day' : 'days' }}, up to
-          {{ count.format(TELEGRAM_HISTORY_MESSAGES_PER_CHAT) }} messages per chat<template v-if="moreHistory === 'load'">;
-            open Chats to load more for one chat</template>.
+          <template v-if="data.sync.historyDays === 0">Older history has no date limit.</template>
+          <template v-else>Older history reaches back {{ count.format(data.sync.historyDays) }}
+          {{ data.sync.historyDays === 1 ? 'day' : 'days' }}.</template>
+          <template v-if="data.sync.maxPerChat === 0">No per-chat message limit.</template>
+          <template v-else>Up to
+          {{ count.format(data.sync.maxPerChat ?? TELEGRAM_HISTORY_MESSAGES_PER_CHAT) }} messages per chat<template v-if="moreHistory === 'load'">;
+            open Chats to load more for one chat</template>.</template>
+          <span v-if="data.sync.storagePaused"> Older-history import is paused to protect database storage.</span>
         </template>
       </p>
       <!-- Absent from an older bridge: then nothing is claimed either way. -->

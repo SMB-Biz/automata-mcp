@@ -184,7 +184,7 @@ export type BridgeSessionState = {
    * whenever `stats` is. `channelHistory`: whether broadcast channels' older
    * posts are fetched without being asked; absent from an older bridge.
    */
-  sync: { backfilling: boolean, pausedUntil?: string, dialogsSyncedAt?: string, pendingBackfill?: number, backfillDays?: number, channelHistory?: boolean }
+  sync: { backfilling: boolean, storagePaused?: boolean, maxPerChat?: number, pausedUntil?: string, dialogsSyncedAt?: string, pendingBackfill?: number, backfillDays?: number, channelHistory?: boolean }
 }
 
 /**
@@ -537,7 +537,7 @@ export type TelegramStatus = {
    * `channelHistory`: false = broadcast channels' older posts are not imported
    * unless asked for one channel at a time; absent from an older bridge.
    */
-  sync?: { backfilling: boolean, pendingBackfill?: number, dialogsSyncedAt?: string, pausedUntil?: string, historyDays?: number, channelHistory?: boolean }
+  sync?: { backfilling: boolean, storagePaused?: boolean, maxPerChat?: number, pendingBackfill?: number, dialogsSyncedAt?: string, pausedUntil?: string, historyDays?: number, channelHistory?: boolean }
 }
 
 /** `TelegramStatus` without counts — what health checks read. */
@@ -606,6 +606,8 @@ async function readTelegramStatus(instance: AppInstance, counts: BridgeCounts): 
       ...(typeof bridge.sync.pendingBackfill === 'number' && { pendingBackfill: bridge.sync.pendingBackfill }),
       ...(bridge.sync.dialogsSyncedAt && { dialogsSyncedAt: bridge.sync.dialogsSyncedAt }),
       ...(bridge.sync.pausedUntil && { pausedUntil: bridge.sync.pausedUntil }),
+      storagePaused: bridge.sync.storagePaused,
+      maxPerChat: bridge.sync.maxPerChat,
       ...(typeof bridge.sync.backfillDays === 'number' && { historyDays: bridge.sync.backfillDays }),
       ...(typeof bridge.sync.channelHistory === 'boolean' && { channelHistory: bridge.sync.channelHistory }),
     },

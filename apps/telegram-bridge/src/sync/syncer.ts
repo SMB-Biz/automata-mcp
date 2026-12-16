@@ -1,3 +1,4 @@
+import { historyLimit, insideHistory } from './backfill-policy.ts'
 import { Api, events, type TelegramClient } from 'teleproto'
 import type { Sql } from '../db.ts'
 import { describeError } from '../http-error.ts'
@@ -60,6 +61,7 @@ import { type BackfillChat, type BackfillStop, type ChatOp, SyncStore, type Trac
  */
 
 export interface BackfillOptions {
+  maxStorageMb?: number
   maxPerChat: number
   days: number
   includeBroadcast: boolean
@@ -67,6 +69,8 @@ export interface BackfillOptions {
 }
 
 export interface SyncStatus {
+  storagePaused?: boolean
+  maxPerChat?: number
   backfilling: boolean
   pausedUntil?: string
   /** The live queue: what is received and not yet written. Absent with no client. */
@@ -213,6 +217,7 @@ export class SessionSync {
     if (this.stopped) return
     this.reconcileTimer = setInterval(() => { void this.reconcile() }, RECONCILE_MS)
     this.reconcileTimer.unref()
+    await this.store.resumeBackfill(this.options.days, this.options.maxPerChat)
     void this.runBackfill()
   }
 
@@ -230,6 +235,8 @@ export class SessionSync {
 
   status(): SyncStatus {
     return {
+      storagePaused: this.storagePaused,
+      maxPerChat: this.options.maxPerChat,
       backfilling: this.backfilling,
       pausedUntil: this.pausedUntil > Date.now() ? new Date(this.pausedUntil).toISOString() : undefined,
       queue: this.load(),
@@ -828,6 +835,7 @@ export class SessionSync {
     // client (and this syncer with it); nothing to do here meanwhile.
     if (this.stopped || Date.now() < this.pausedUntil || !this.client.connected) return
     await this.guard('reconcile', () => this.syncDialogs(RECONCILE_DIALOGS))
+    await this.store.resumeBackfill(this.options.days, this.options.maxPerChat)
     void this.runBackfill()
   }
 
@@ -862,6 +870,8 @@ export class SessionSync {
     void this.runBackfill()
   }
 
+  private storagePaused = false
+
   private async runBackfill(): Promise<void> {
     if (this.backfillRunning) return
     this.backfillRunning = true
@@ -881,6 +891,20 @@ export class SessionSync {
         const chat = await this.store.nextBackfillChat()
         if (!chat) return
 
+        if (this.options.maxStorageMb) {
+          try {
+            this.storagePaused = await this.store.storageBytes() >= this.options.maxStorageMb * 1_000_000
+          }
+          catch {
+            // A failed measurement must not turn an unlimited import into a disk outage.
+            this.storagePaused = true
+          }
+          if (this.storagePaused) {
+            this.backfilling = false
+            this.pausedUntil = Date.now() + 60_000
+            continue
+          }
+        }
         this.backfilling = true
         try {
           await this.backfillPage(chat)
@@ -912,7 +936,7 @@ export class SessionSync {
     if (chat.type === 'channel' && !this.options.includeBroadcast && chat.backfill_limit === null) {
       return await this.store.stopBackfill(chat.chat_id, 'skipped')
     }
-    const limit = Math.max(chat.backfill_limit ?? 0, this.options.maxPerChat)
+    const limit = historyLimit(this.options.maxPerChat, chat.backfill_limit)
     if (chat.backfill_count >= limit) {
       return await this.store.stopBackfill(chat.chat_id, 'count')
     }
@@ -947,7 +971,7 @@ export class SessionSync {
   /** Whether a history message falls inside the backfill window. One without a date is kept. */
   private withinWindow(message: unknown): boolean {
     const date = dateOf(message)
-    return date === undefined || date * 1000 >= Date.now() - this.options.days * 86_400_000
+    return insideHistory(date, this.options.days)
   }
 
   private async history(peer: Api.TypeInputPeer, params: { offsetId: number, minId?: number }) {

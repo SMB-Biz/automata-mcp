@@ -1,3 +1,4 @@
+import { historyDays } from './sync/backfill-policy.ts'
 import { createHash } from 'node:crypto'
 import { readState, markRead, unreadPage } from './read-state.ts'
 import QRCode from 'qrcode'
@@ -1571,9 +1572,7 @@ export class SessionManager {
    * row can never lift it above.
    */
   private backfillFor(row: Pick<SessionRow, 'backfill_days'>): BackfillOptions {
-    const days = row.backfill_days === null
-      ? this.config.backfill.days
-      : Math.min(this.config.backfill.days, row.backfill_days)
+    const days = historyDays(this.config.backfill.days, row.backfill_days)
     return { ...this.config.backfill, days }
   }
 

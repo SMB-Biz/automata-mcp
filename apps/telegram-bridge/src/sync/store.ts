@@ -461,6 +461,31 @@ export class SyncStore {
     return row?.access_hash ?? null
   }
 
+  /** Reopen only histories stopped by a cap that has now been lifted. */
+  async resumeBackfill(days: number, maxPerChat: number): Promise<void> {
+    await this.write(() => this.sql`
+      UPDATE chats c SET
+        backfill_cursor = CASE WHEN c.backfill_stopped = 'days' THEN
+          COALESCE((SELECT MIN(m.message_id) FROM messages m
+                    WHERE m.session_id = c.session_id AND m.chat_id = c.chat_id), 0)
+          ELSE c.backfill_cursor END,
+        backfill_stopped = NULL, backfill_complete = false, updated_at = now()
+      WHERE c.session_id = ${this.sessionId}
+        AND ((c.backfill_stopped = 'days' AND ${days} = 0)
+          OR (c.backfill_stopped = 'count' AND
+            (${maxPerChat} = 0 OR GREATEST(COALESCE(c.backfill_limit, 0), ${maxPerChat}) > c.backfill_count)))`)
+  }
+
+  /** Data/indexes plus WAL, shared with other apps in this PostgreSQL cluster. */
+  async storageBytes(): Promise<number> {
+    const [row] = await this.sql<{ bytes: string }[]>`
+      SELECT (pg_tablespace_size('pg_default') +
+        COALESCE((SELECT sum(size) FROM pg_ls_waldir()), 0))::text AS bytes`
+    const bytes = Number(row?.bytes)
+    if (!Number.isFinite(bytes) || bytes < 0) throw new Error('Storage measurement unavailable')
+    return bytes
+  }
+
   async nextBackfillChat(): Promise<BackfillChat | undefined> {
     const [row] = await this.sql<BackfillChat[]>`
       SELECT chat_id, type, access_hash, backfill_cursor, backfill_count, backfill_limit FROM chats
