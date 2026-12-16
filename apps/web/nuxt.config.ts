@@ -132,6 +132,12 @@ export default defineNuxtConfig({
     telegramAiConsentPart2: '',
     telegramAiConsentPart3: '',
     telegramAiConsentPart4: '',
+    telegramArchiveEnabled: 'false',
+    telegramArchiveEndpoint: '',
+    telegramArchiveBucket: '',
+    telegramArchiveRegion: 'auto',
+    telegramArchiveAccessKeyId: '',
+    telegramArchiveSecretAccessKey: '',
     // That bridge's admin key. Creates and deletes sessions only; never used to
     // read or send on a user's behalf — see server/utils/telegram.ts.
     telegramAdminKey: '',

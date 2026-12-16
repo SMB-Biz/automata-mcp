@@ -588,6 +588,27 @@ export async function telegramAttachmentContext(instance: AppInstance, chatId: s
     ...(row.grouped_id && { albumId: row.grouped_id }), ...(row.topic_id && { topicId: Number(row.topic_id) }) }
 }
 
+/** Directory metadata only; archive policy/consent is applied before any content fetch. */
+export async function telegramArchiveChatDirectory(instance: AppInstance, allowedChatIds: string[]) {
+  if (!allowedChatIds.length) return []
+  const { query } = await telegramDbFor(instance)
+  return await guarded('read archive chat directory', () => query(sql => sql<Array<{ chatId: string, title: string | null, username: string | null }>>`
+    SELECT chat_id::text AS "chatId", title, username FROM telegram.chats
+    WHERE session_id = ${sessionIdOf(instance)} AND chat_id = ANY(${allowedChatIds}::bigint[])
+    ORDER BY last_message_at DESC NULLS LAST`))
+}
+
+export async function telegramArchiveMessageIds(instance: AppInstance, chatId: string, afterId: number) {
+  assertTelegramChatId(chatId)
+  const { query } = await telegramDbFor(instance)
+  return await guarded('read archive message ids', () => query(sql => sql<Array<{ messageId: number }>>`
+    SELECT message_id AS "messageId" FROM telegram.messages
+    WHERE session_id = ${sessionIdOf(instance)} AND chat_id = ${chatId}
+      AND message_id > ${afterId} AND deleted_at IS NULL
+      AND media_type IN ('photo', 'document', 'video', 'voice', 'audio', 'video-note', 'sticker')
+    ORDER BY message_id LIMIT 3`))
+}
+
 /**
  * One chat as the token scope picker and the chats dialog render it — the shape
  * they already use for WhatsApp, with the Telegram chat id in `jid`. One shape

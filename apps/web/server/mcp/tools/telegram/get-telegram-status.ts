@@ -29,6 +29,6 @@ export default defineKindTool({
   inputSchema: {},
   handler: async () => {
     const { instance } = useMcpAuth()
-    return await getTelegramStatus(instance)
+    return { ...await getTelegramStatus(instance), archive: await telegramArchiveStatus(instance.id) }
   },
 })

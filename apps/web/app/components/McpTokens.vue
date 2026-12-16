@@ -33,6 +33,25 @@ defineExpose({ openCreate })
 
 const { user, isAdmin } = useSession()
 
+const archiveToken = ref<string | null>(null)
+const archiveBusy = ref(false)
+interface ArchiveState { configured: boolean, started: boolean, enabled?: boolean, status?: string, reservedBytes?: number, maxBytes?: number, archivedFiles?: number, unavailableFiles?: number, eligibleChats?: number, initialChatsComplete?: number, lastError?: string }
+const archiveState = ref<ArchiveState | null>(null)
+async function showArchive(id: string) {
+  archiveToken.value = id
+  archiveBusy.value = true
+  try { archiveState.value = await $fetch<ArchiveState>(`/api/tokens/${id}/media-archive`) }
+  catch { toast.error('Could not read the private archive status.') }
+  finally { archiveBusy.value = false }
+}
+async function changeArchive(enabled: boolean) {
+  if (!archiveToken.value) return
+  archiveBusy.value = true
+  try { archiveState.value = await $fetch<ArchiveState>(`/api/tokens/${archiveToken.value}/media-archive`, { method: 'POST', body: { enabled, maxBytes: 10000000000 } }) }
+  catch { toast.error('Archive update failed. Check storage configuration, token permission and consent.') }
+  finally { archiveBusy.value = false }
+}
+
 /**
  * Whether a new token starts with the read tools only, which is also whether
  * the tool catalogue is fetched at all.
@@ -612,6 +631,9 @@ function statusOf(token: TokenRow) {
                   >
                     Edit
                   </Button>
+                  <Button v-if="canManage && kind === 'telegram' && !token.expired" variant="ghost" size="sm" @click="showArchive(token.id)">
+                    Attachment archive
+                  </Button>
                   <AlertDialog v-if="!token.expired && !awaitsSecret(token)">
                     <AlertDialogTrigger as-child>
                       <Button variant="ghost" size="sm" :disabled="rotating === token.id">
@@ -828,6 +850,27 @@ function statusOf(token: TokenRow) {
       @update:open="value => { if (!value) clientsOf = null }"
     />
 
+    <Dialog :open="Boolean(archiveToken)" @update:open="value => { if (!value) archiveToken = null }">
+      <DialogContent>
+        <DialogHeader><DialogTitle>Private Telegram attachment archive</DialogTitle>
+          <DialogDescription>Original files from already approved, consented chats. Eve and possible Eve identities are excluded. No messages are sent or marked read.</DialogDescription>
+        </DialogHeader>
+        <p>The archive stops at 10 GB. Storage costs $0.015 per GB-month, with service upload traffic and compute charged separately. Original files are stored separately from your message database.</p>
+        <div v-if="archiveState" class="space-y-2 text-sm">
+          <p>Status: {{ archiveState.status ?? (archiveState.configured ? 'Ready to start' : 'Storage not configured') }}</p>
+          <p>Originals archived: {{ archiveState.archivedFiles ?? 0 }} · Unavailable or oversized: {{ archiveState.unavailableFiles ?? 0 }}</p>
+          <p>Reserved storage: {{ ((archiveState.reservedBytes ?? 0) / 1e9).toFixed(3) }} / 10 GB</p>
+          <p>Chats scanned initially: {{ archiveState.initialChatsComplete ?? 0 }} / {{ archiveState.eligibleChats ?? 0 }}</p>
+          <p v-if="archiveState.lastError">{{ archiveState.lastError }}</p>
+          <p>Files over 50 MB, deleted, inaccessible and self-destructing files are recorded as unavailable. Analysis still uses bounded previews. Archiving is not proof that every file was analyzed.</p>
+        </div>
+        <DialogFooter>
+          <Button variant="outline" :disabled="archiveBusy" @click="showArchive(archiveToken!)">Refresh status</Button>
+          <Button v-if="archiveState?.enabled" variant="outline" :disabled="archiveBusy" @click="changeArchive(false)">Pause archive</Button>
+          <Button v-else :disabled="archiveBusy || !archiveState?.configured" @click="changeArchive(true)">Start private archive — 10 GB limit</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
     <RevealTokenDialog :token="revealed" :kind="kind" :instance-id="instanceId" :scope="revealedScope" :tools="catalogueTools" @close="revealed = null" />
   </section>
 </template>

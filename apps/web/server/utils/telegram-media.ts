@@ -1,6 +1,6 @@
 import type { McpAuth } from './mcp-auth'
 
-type TelegramAuth = Extract<McpAuth, { kind: 'telegram' }>
+type TelegramAuth = Pick<Extract<McpAuth, { kind: 'telegram' }>, 'instance' | 'scope' | 'telegram' | 'tokenId'>
 
 /**
  * Telegram media for one message, through the bridge. Shared by the
@@ -60,6 +60,8 @@ export async function openTelegramMedia(
   signal?: AbortSignal,
 ): Promise<{ meta: MediaMeta, body: ReadableStream<Uint8Array>, cap: number }> {
   const cap = Math.min(maxBytes, BRIDGE_MEDIA_MAX_BYTES)
+  const archived = await openTelegramArchivedMedia(auth, chatId, messageId, cap)
+  if (archived) return archived
   let opened: { headers: Headers, body: ReadableStream<Uint8Array> }
   try {
     opened = await createTelegramBridge(auth.telegram).media(chatId, messageId, cap, signal)
@@ -148,6 +150,10 @@ export async function downloadTelegramMediaInSlot(
       })
     }
     const data = await readStreamCapped(body, cap)
+    if ('archiveSha256' in meta && typeof meta.archiveSha256 === 'string') {
+      const { createHash } = await import('node:crypto')
+      if (createHash('sha256').update(data).digest('hex') !== meta.archiveSha256) throw createError({ statusCode: 502, message: 'Archived file integrity check failed.' })
+    }
     // The reported size is exact; a file of any other length is not this file.
     if (meta.size !== undefined && data.length !== meta.size) {
       throw createError({ statusCode: 502, message: 'Telegram returned a file of the wrong size.' })

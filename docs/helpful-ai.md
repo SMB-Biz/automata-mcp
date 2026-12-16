@@ -262,7 +262,38 @@ clients. No public media URL or credential-in-URL workaround is introduced.
 
 One media slot covers the sequential batch until response delivery. Input byte
 caps, rate limits, bounded decoder time, disabled decoder network protocols and
-temporary-file cleanup are enforced. Files are never executed or permanently
-archived. Deleted, expired, self-destructing, oversized and inaccessible media
+temporary-file cleanup are enforced. Files are never executed. Temporary analysis
+previews are not archived. Deleted, expired, self-destructing, oversized and inaccessible media
 fail clearly. Downloads do not change Telegram read status. Reports should cite
 chat/message IDs, timestamp, original hash and actual preview coverage.
+
+### Approved private original-file archive
+
+The connection manager can enable/pause the archive on the existing token's
+Attachment archive screen. It uses Railway's private S3 bucket through server-only
+reference variables. It never creates public URLs or changes the Telegram account,
+message read state, sending permissions, consent register, session keys or existing
+volumes. All archived bytes and JSON manifests count against an atomic 10 GB
+reservation limit; reaching it pauses before upload. No automatic expansion.
+
+The durable app-schema ledger stores scoped chat cursors, opaque object keys,
+metadata and upload outcomes; originals live in S3, not PostgreSQL. Worker leases
+prevent replica duplication. Stable content-addressed keys and retained reservations
+make interrupted uploads retry-safe. Uploads are checked by size/hash metadata;
+inline retrieval verifies original SHA-256. Exponential retry delay and automatic
+pause after repeated failures prevent infinite hot retries.
+
+The worker refreshes token validity, membership, assignment, explicit download
+permission, paired account identity and consent before each file. Excluded Eve
+identities are rejected using metadata before content access and remembered across
+renames. Existing excluded IDs remain denied even if renamed. Only the initial
+approved chat snapshot is queued; starting/resuming explicitly can add newly approved
+chats. Source deletion or editing prevents serving a stale cached message version.
+Unavailable, self-destructing and files over the bridge's 50 MiB maximum are recorded
+as unavailable, never claimed archived. Backfill resumes after restarts and polls
+completed chats every six hours for new file messages. Edited historical attachments
+are not automatically version-backfilled; fresh downloads bypass stale cache.
+
+`get-telegram-status.archive` reports checked/archived/unavailable counts, budget,
+initial chat coverage and pause/errors. "Archived" never means "analyzed". A full
+history import can be complete while attachment archival is still in progress.

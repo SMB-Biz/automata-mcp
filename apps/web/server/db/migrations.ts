@@ -1128,4 +1128,35 @@ export const APP_MIGRATIONS: AppMigration[] = [
       CREATE INDEX send_uploads_expires_idx ON app.send_uploads (expires_at);
     `,
   },
+  {
+    name: '0037_telegram_media_archive',
+    sql: /* sql */ `
+      CREATE TABLE app.telegram_media_archives (
+        instance text PRIMARY KEY REFERENCES app.instances(id) ON DELETE CASCADE,
+        token_id text NOT NULL REFERENCES app.mcp_tokens(id) ON DELETE CASCADE,
+        enabled boolean NOT NULL DEFAULT false,
+        max_bytes bigint NOT NULL CHECK(max_bytes > 0 AND max_bytes <= 10000000000),
+        reserved_bytes bigint NOT NULL DEFAULT 0 CHECK(reserved_bytes >= 0),
+        lease_until timestamptz, lease_owner text,
+        status text NOT NULL DEFAULT 'queued', last_error text,
+        failures integer NOT NULL DEFAULT 0, next_run_at timestamptz NOT NULL DEFAULT now(),
+        created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now()
+      );
+      CREATE TABLE app.telegram_media_archive_chats (
+        instance text NOT NULL REFERENCES app.telegram_media_archives(instance) ON DELETE CASCADE,
+        chat_id text NOT NULL, last_message_id integer NOT NULL DEFAULT 0,
+        initial_complete boolean NOT NULL DEFAULT false, excluded boolean NOT NULL DEFAULT false, next_poll_at timestamptz NOT NULL DEFAULT now(),
+        PRIMARY KEY(instance, chat_id)
+      );
+      CREATE TABLE app.telegram_media_archive_items (
+        instance text NOT NULL REFERENCES app.telegram_media_archives(instance) ON DELETE CASCADE,
+        chat_id text NOT NULL, message_id integer NOT NULL,
+        status text NOT NULL, bytes bigint NOT NULL DEFAULT 0, object_key text,
+        meta jsonb NOT NULL DEFAULT '{}'::jsonb, error_code text, updated_at timestamptz NOT NULL DEFAULT now(),
+        PRIMARY KEY(instance, chat_id, message_id)
+      );
+      CREATE INDEX telegram_archive_chats_poll ON app.telegram_media_archive_chats(instance, next_poll_at);
+      CREATE INDEX telegram_archive_items_status ON app.telegram_media_archive_items(instance, status);
+    `,
+  },
 ]
