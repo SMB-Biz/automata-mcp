@@ -741,6 +741,14 @@ export class SessionManager {
         aggregate = await readState(client, peer, chatId)
         if (aggregate.readInboxMaxId < maxId) throw new HttpError(502, 'Topic read verified, but aggregate boundary is not confirmed.', 'read_unverified')
       }
+      // Forum topic reads do not clear Telegram's separate manual follow-up
+      // badge. Clear it only when all topics and the bounded dialog are read.
+      if (allTopicsRead && aggregate.markedUnread && aggregate.unreadCount === 0 && aggregate.topMessageId <= maxId) {
+        await client.invoke(new Api.messages.MarkDialogUnread({ peer, unread: false }))
+        aggregate = await readState(client, peer, chatId)
+        if (aggregate.markedUnread) throw new HttpError(502, 'Topic boundary read, but Telegram still has the manual unread badge.', 'read_unverified')
+        state = await readState(client, peer, chatId, topicId)
+      }
     }
     await store.updateReadSnapshot(aggregate)
     return { ...state, verified: true, ...(maxId !== undefined && { verifiedThroughId: maxId }),

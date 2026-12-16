@@ -322,3 +322,30 @@ test('a caught-up ordinary chat returns an empty unread window without a library
   assert.equal(page.messages.length, 0)
   assert.equal(page.hasMore, false)
 })
+
+test('forum follow-up badge clears only after every topic is read through the processed boundary', async t => {
+  t.mock.method(SyncStore.prototype, 'chat', async () => ({ access_hash: '2' }))
+  t.mock.method(SyncStore.prototype, 'updateReadSnapshot', async () => {})
+  for (const variant of ['caught-up', 'newer-arrival', 'other-topic-unread']) {
+    const { manager } = managerFixture()
+    let marked = true, topicRead = 10, globalRead = 10
+    const top = variant === 'newer-arrival' ? 13 : 12
+    const otherUnread = variant === 'other-topic-unread' ? 1 : 0
+    manager.runtime = () => ({})
+    manager.connectedClient = () => client(async r => {
+      if (r instanceof Api.messages.ReadDiscussion) { topicRead = r.readMaxId; return true }
+      if (r instanceof Api.channels.ReadHistory) { globalRead = r.maxId; return true }
+      if (r instanceof Api.messages.MarkDialogUnread) { marked = r.unread; return true }
+      if (r instanceof Api.messages.GetForumTopicsByID) return { topics: [new Api.ForumTopic({ id: 5, topMessage: top, readInboxMaxId: topicRead, unreadCount: top - topicRead })] }
+      if (r instanceof Api.messages.GetForumTopics) return { topics: [new Api.ForumTopic({ id: 5, unreadCount: top - topicRead }), new Api.ForumTopic({ id: 6, unreadCount: otherUnread })], messages: [] }
+      const d = dialog(); d.peer = new Api.PeerChannel({ channelId: 7n })
+      d.topMessage = top; d.readInboxMaxId = globalRead; d.unreadCount = top - globalRead + otherUnread; d.unreadMark = marked
+      return { dialogs: [d], chats: [new Api.Channel({ id: 7n, forum: true })] }
+    })
+    const state = await manager.changeReadState('s', forumId, 12, 5)
+    assert.equal(marked, variant !== 'caught-up', variant)
+    assert.equal(state.markedUnread, marked, variant)
+    assert.equal(state.chatFullyRead, variant === 'caught-up', variant)
+    assert.equal(state.verifiedThroughId, 12)
+  }
+})
