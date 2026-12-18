@@ -132,3 +132,9 @@ export async function acceptReadStateRecovery(creds, message, response) {
     return false;
   } finally { if (state.request === request) state.request = null; }
 }
+
+/** Preserve ordinary own-device mirroring; only our repair PDO is bare control. */
+export function recoveryControlPayload(category, protocolMessage, original, mirrored) {
+  return category === 'peer' && protocolMessage?.peerDataOperationRequestMessage?.peerDataOperationRequestType === 8
+    ? original : mirrored;
+}

@@ -53,3 +53,19 @@ source = replaceOnce(source, 'const meJid = jidNormalizedUser(authState.creds.me
 source = replaceOnce(source, 'const msgId = await relayMessage(meJid, protocolMessage, {', `const msgId = await relayMessage(meJid, protocolMessage, {
             ...(helpfulMessageId && { messageId: helpfulMessageId }),`);
 writeFileSync(path, source);
+
+// A peer-control request to the primary is not a mirrored chat message (DSM).
+source = "import { recoveryControlPayload } from '../Utils/helpful-read-state-recovery.mjs';\n" + source;
+source = replaceOnce(source, 'createParticipantNodes(meRecipients, meMsg || message, extraAttrs)', `createParticipantNodes(meRecipients,
+                        recoveryControlPayload(additionalAttributes?.category, protocolMsg, message, meMsg || message), extraAttrs)`);
+writeFileSync(path, source);
+path = join(lib, 'Utils/app-state.js'); source = readFileSync(path, 'utf8');
+source = "import { snapshotNativeAudit } from './helpful-snapshot-audit.mjs';\n" + source;
+source = replaceOnce(source, "            throw error;\n", `            if (name === 'regular_low' && page.snapshot && error?.message === 'decryption failed') {
+                const audit = snapshotNativeAudit(page.snapshot, keys);
+                console.warn(JSON.stringify({ event: 'helpful_snapshot_crypto_audit', collection: name, ...audit }));
+            }
+            throw error;
+`);
+writeFileSync(path, source);
+copyFileSync(join(dirname(fileURLToPath(import.meta.url)), 'snapshot-audit.mjs'), join(lib, 'Utils/helpful-snapshot-audit.mjs'));

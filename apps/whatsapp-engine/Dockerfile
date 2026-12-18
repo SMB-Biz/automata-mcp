@@ -19,3 +19,7 @@ COPY --from=build /evolution/node_modules/baileys/lib/Utils/process-message.js /
 COPY --from=build /evolution/node_modules/baileys/lib/Utils/helpful-read-state-recovery.mjs /evolution/node_modules/baileys/lib/Utils/helpful-read-state-recovery.mjs
 
 COPY --from=build /evolution/node_modules/baileys/lib/Socket/messages-send.js /evolution/node_modules/baileys/lib/Socket/messages-send.js
+
+COPY --from=build /evolution/node_modules/baileys/lib/Utils/app-state.js /evolution/node_modules/baileys/lib/Utils/app-state.js
+COPY --from=build /evolution/node_modules/baileys/lib/Utils/helpful-snapshot-audit.mjs /evolution/node_modules/baileys/lib/Utils/helpful-snapshot-audit.mjs
+RUN cd /evolution && node --input-type=module -e "await import('baileys')"
