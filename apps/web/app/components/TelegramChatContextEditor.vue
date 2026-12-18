@@ -117,6 +117,12 @@ async function save() {
     <p v-if="hasMore" class="text-sm">More matches exist. Narrow the name to find your chat.</p>
     <form v-if="loaded" class="space-y-3" @submit.prevent="save">
       <h3 class="font-medium">{{ title }} · {{ selected }}</h3>
+      <div v-if="profile.historyReview" class="space-y-2 rounded border p-3 text-sm">
+        <p>History review from Ani: {{ profile.historyReview.status }} · {{ profile.historyReview.reviewedAt }}. This is tentative interpretation, not owner confirmation or full-history coverage.</p>
+        <p v-if="profile.historyReview.question">Question for you: {{ profile.historyReview.question }}</p>
+        <p>Coverage limits: {{ profile.historyReview.coverage.limitation }} <span v-if="profile.historyReview.coverage.hasMore">More history remains.</span></p>
+        <ul><li v-for="item in profile.historyReview.evidence" :key="item.messageId">Message {{ item.messageId }} · {{ item.timestamp }}: {{ item.note }}</li></ul>
+      </div>
       <div class="grid gap-3 sm:grid-cols-2">
         <label class="space-y-1">Business<Input v-model="profile.business" maxlength="120" /></label>
         <label class="space-y-1">Relationship<select aria-label="Relationship" v-model="profile.relationship" class="block w-full rounded border p-2"><option v-for="value in ['unknown', 'partner', 'team', 'client', 'vendor', 'personal', 'bot', 'x-business']" :key="value">{{ value }}</option></select></label>
