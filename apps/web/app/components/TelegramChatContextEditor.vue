@@ -18,6 +18,9 @@ const classifySaved = ref(0)
 const classifyConfirmed = ref(0)
 const classifyUnresolved = ref(0)
 const classifyPreserved = ref(0)
+const classifyUpdated = ref(0)
+const currentConfirmed = ref(0)
+const currentTentative = ref(0)
 const rulePhrase = ref('')
 const ruleBusiness = ref('')
 const ruleRelationship = ref<TelegramChatContext['relationship']>('x-business')
@@ -35,7 +38,7 @@ async function classifyNames() {
       })
       let more = true
       while (more && classifying.value) {
-        const result = await $fetch<{ nextOffset: number, total: number, hasMore: boolean, saved: number, confirmed: number, preserved: number, unresolved: number, questions: typeof questions.value }>(`/api/instances/${props.instanceId}/chat-context/classify`, {
+        const result = await $fetch<{ nextOffset: number, total: number, hasMore: boolean, saved: number, confirmed: number, preserved: number, unresolved: number, updated: number, currentConfirmed: number, currentTentative: number, questions: typeof questions.value }>(`/api/instances/${props.instanceId}/chat-context/classify`, {
           method: 'POST', body: { offset: classifyOffset.value, rules: [...aliases, ...(rulePhrase.value.trim() && ruleBusiness.value.trim()
             ? [{ phrase: rulePhrase.value, business: ruleBusiness.value, relationship: ruleRelationship.value }] : [])] },
         })
@@ -45,6 +48,9 @@ async function classifyNames() {
         classifyConfirmed.value += result.confirmed
         classifyPreserved.value += result.preserved
         classifyUnresolved.value += result.unresolved
+        classifyUpdated.value += result.updated
+        currentConfirmed.value += result.currentConfirmed
+        currentTentative.value += result.currentTentative
         questions.value = [...questions.value, ...result.questions].slice(0, 10)
         more = result.hasMore
       }
@@ -85,7 +91,7 @@ async function save() {
     <p class="text-sm text-muted-foreground">Save who this chat is with, your role and what deserves attention. Educated guesses stay tentative until confirmed. These notes never grant consent, sending or read permissions.</p>
     <div class="space-y-3 rounded border p-3">
       <h3 class="font-medium">Label approved chats by name</h3>
-      <p class="text-sm text-muted-foreground">Save tentative business and relationship hints for all approved chats. Existing profiles and Eve exclusions are preserved. This does not read message history or mark messages read. Unknown people stay unknown until you confirm.</p>
+      <p class="text-sm text-muted-foreground">Save tentative business and relationship hints for all approved chats. Owner business aliases may rename a saved business; other saved facts and Eve exclusions are preserved. This does not read message history or mark messages read. Unknown people stay unknown until you confirm.</p>
       <div class="grid gap-3 sm:grid-cols-3">
         <label>Name contains (optional owner rule)<Input v-model="rulePhrase" aria-label="Owner rule name contains" :disabled="busy" maxlength="80" /></label>
         <label>Confirmed business<Input v-model="ruleBusiness" aria-label="Owner rule business" :disabled="busy" maxlength="120" /></label>
@@ -97,6 +103,7 @@ async function save() {
       <Button :disabled="busy || Boolean(rulePhrase.trim()) !== Boolean(ruleBusiness.trim())" @click="classifyNames">{{ classifyOffset ? 'Resume approved-chat labels' : 'Save approved-chat name labels' }}</Button>
       <Button v-if="classifying" variant="outline" @click="classifying = false">Pause after this batch</Button>
       <p v-if="classifyTotal" role="status">Checked {{ classifyOffset }} / {{ classifyTotal }} approved IDs. Saved {{ classifySaved }}: {{ classifyConfirmed }} owner-rule labels, {{ classifyUnresolved }} tentative/unknown; {{ classifyPreserved }} existing profiles preserved.</p>
+      <p v-if="classifyTotal" role="status">Current processed profiles: {{ currentConfirmed }} confirmed, {{ currentTentative }} tentative/unknown. {{ classifyUpdated }} owner-alias or untouched generated-label corrections.</p>
       <p v-if="questions.length" class="text-sm">First names needing your review (select one to confirm or correct):</p>
       <div class="flex flex-wrap gap-2"><Button v-for="item in questions" :key="item.chatId" variant="outline" :disabled="busy" @click="load(item.chatId)">{{ item.title }} · {{ item.business || 'business unknown' }} · {{ item.relationship }}</Button></div>
     </div>

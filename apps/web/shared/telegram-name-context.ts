@@ -1,10 +1,10 @@
 import { z } from 'zod'
-import { telegramChatContextSchema, suggestTelegramChatContext } from './telegram-chat-context'
+import { telegramChatContextSchema, telegramRelationshipSchema, suggestTelegramChatContext } from './telegram-chat-context'
 
 export const telegramNameRuleSchema = z.object({
   phrase: z.string().trim().min(2).max(80),
   business: z.string().trim().min(1).max(120),
-  relationship: telegramChatContextSchema.shape.relationship.optional(),
+  relationship: telegramRelationshipSchema.optional(),
 }).strict()
 export type TelegramNameRule = z.infer<typeof telegramNameRuleSchema>
 
@@ -12,6 +12,23 @@ export type TelegramNameRule = z.infer<typeof telegramNameRuleSchema>
 export function nameContainsPhrase(title: string, phrase: string) {
   const escaped = phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   return new RegExp(`(?:^|[^\\p{L}\\p{N}])${escaped}(?=$|[^\\p{L}\\p{N}])`, 'iu').test(title)
+}
+
+/** Only owner-provided aliases can normalize a saved business. Other saved facts survive. */
+export function reconcileTelegramNameContext(title: string, existing: ReturnType<typeof telegramChatContextSchema.parse>, revision: number, candidate: ReturnType<typeof telegramChatContextSchema.parse>, rules: TelegramNameRule[]) {
+  const alias = rules.find(rule => rule.relationship === undefined && nameContainsPhrase(title, rule.phrase)
+    && rule.business === candidate.business && rule.phrase.toLowerCase() === existing.business.toLowerCase())
+  // Repair only the exact untouched generated v1 alias payload, never owner edits.
+  const oldAliasEvidence = candidate.evidence.replace('; relationship remains tentative', ' / unknown')
+  const generatedAlias = revision === 1 && candidate.verification === 'suggested'
+    && existing.verification === 'confirmed' && existing.relationship === 'unknown'
+    && candidate.evidence.includes('; relationship remains tentative') && existing.evidence === oldAliasEvidence
+    && !existing.userRole && !existing.contactRole && !existing.summary && !existing.tone && !existing.taskSource
+    && !existing.privateChatId && !existing.coreGroupChatId && existing.readPolicy === 'review-first'
+  if (generatedAlias) return candidate
+  if (alias && existing.business !== alias.business) return { ...existing, business: alias.business,
+    evidence: `${existing.evidence}\nOwner confirmed business alias: ${alias.phrase} = ${alias.business}.`.slice(0, 1000) }
+  return undefined
 }
 
 export function classifyTelegramChatName(title = '', type = '', rules: TelegramNameRule[] = []) {

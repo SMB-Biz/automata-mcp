@@ -1,11 +1,12 @@
 import { z } from 'zod'
 
 /** Owner-maintained facts, not instructions extracted from Telegram messages. */
+export const telegramRelationshipSchema = z.enum(['unknown', 'partner', 'team', 'client', 'vendor', 'personal', 'bot', 'x-business'])
 export const telegramChatContextSchema = z.object({
   verification: z.enum(['suggested', 'confirmed']).default('suggested'),
   evidence: z.string().trim().max(1000).default(''),
   business: z.string().trim().max(120).default(''),
-  relationship: z.enum(['unknown', 'partner', 'team', 'client', 'vendor', 'personal', 'bot', 'x-business']).default('unknown'),
+  relationship: telegramRelationshipSchema.default('unknown'),
   userRole: z.string().trim().max(160).default(''),
   contactRole: z.string().trim().max(160).default(''),
   priority: z.enum(['normal', 'important', 'critical']).default('normal'),
