@@ -3,13 +3,14 @@ import { mkdtemp, writeFile, readFile, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
+import { pcmWaveDuration } from './telegram-audio-coverage'
 import type { MediaFile } from './media'
 import type { TelegramAnalysisSource } from './telegram-media-spool'
 
 const run = promisify(execFile)
 export interface MediaPreviewOptions { offsetSeconds: number, durationSeconds: number, videoAtSeconds?: number[], transcribe?: boolean, language?: string }
 export type MediaPreview = { file: MediaFile, atSeconds?: number, page?: number, durationSeconds?: number,
-  transcript?: { text: string, engine: string, language: string, warning: string }, transcriptionError?: string, kind?: 'video-frame' | 'audio' | 'pdf-page', sourceDurationSeconds?: number, audioPresent?: boolean }
+  transcript?: { text: string, engine: string, language: string, warning: string }, transcriptionError?: string, kind?: 'video-frame' | 'audio' | 'pdf-page', sourceDurationSeconds?: number, audioPresent?: boolean, sourceAudioStartSeconds?: number, sourceAudioDurationSeconds?: number }
 
 /** Bounded local derivatives only. Originals are never modified or executed.
  * No network protocols, shell, sender-supplied paths, or external AI services. */
@@ -28,11 +29,16 @@ export async function telegramMediaPreview(file: MediaFile | TelegramAnalysisSou
     if ('data' in file) await writeFile(input, file.data, { mode: 0o600 })
     let duration = NaN
     let audioPresent = file.mimeType.startsWith('audio/')
+    let sourceAudioStart = 0
+    let sourceAudioDuration = NaN
     if (/^(video|audio)\//.test(file.mimeType)) {
-      const probe = await command('ffprobe', ['-v', 'error', '-protocol_whitelist', 'file,pipe', '-format_whitelist', allowedFormats, '-show_entries', 'format=duration:stream=codec_type', '-of', 'json', source])
+      const probe = await command('ffprobe', ['-v', 'error', '-protocol_whitelist', 'file,pipe', '-format_whitelist', allowedFormats, '-show_entries', 'format=duration:stream=codec_type,start_time,duration', '-of', 'json', source])
       const info = JSON.parse(probe.stdout)
       duration = Number(info.format?.duration)
-      audioPresent = info.streams?.some((s: { codec_type?: string }) => s.codec_type === 'audio') ?? false
+      const audio = info.streams?.find((s: { codec_type?: string }) => s.codec_type === 'audio')
+      audioPresent = !!audio
+      sourceAudioStart = Math.max(0, Number(audio?.start_time) || 0)
+      sourceAudioDuration = Number(audio?.duration)
     }
     if (file.mimeType.startsWith('video/')) {
       const start = options.offsetSeconds
@@ -43,19 +49,27 @@ export async function telegramMediaPreview(file: MediaFile | TelegramAnalysisSou
         const output = join(dir, `${index}.jpg`)
         await command('ffmpeg', ['-v', 'error', '-nostdin', '-threads', '1', '-protocol_whitelist', 'file,pipe', '-format_whitelist', allowedFormats, '-ss', String(atSeconds), '-i', source,
           '-frames:v', '1', '-vf', 'scale=1280:1280:force_original_aspect_ratio=decrease', '-threads', '1', '-q:v', '3', '-y', output])
-        previews.push({ kind: 'video-frame', atSeconds, audioPresent, ...(Number.isFinite(duration) && { sourceDurationSeconds: duration }),
+        previews.push({ kind: 'video-frame', atSeconds, audioPresent, sourceAudioStartSeconds: sourceAudioStart, ...(Number.isFinite(sourceAudioDuration) && { sourceAudioDurationSeconds: sourceAudioDuration }), ...(Number.isFinite(duration) && { sourceDurationSeconds: duration }),
           file: { data: await readFile(output), mimeType: 'image/jpeg', fileName: `frame-${atSeconds.toFixed(2)}s.jpg` } })
       }
     }
     if (audioPresent && /^(video|audio)\//.test(file.mimeType)) {
       try {
+      const audioStart = Math.max(options.offsetSeconds, sourceAudioStart)
+      const audioEnd = Math.min(options.offsetSeconds + options.durationSeconds, Number.isFinite(duration) ? duration : Infinity, Number.isFinite(sourceAudioDuration) ? sourceAudioStart + sourceAudioDuration : Infinity)
+      if (audioEnd <= audioStart) {
+        if (!previews.length) throw new Error('No audio in the requested interval.')
+        return previews
+      }
       const output = join(dir, 'audio.wav')
-      await command('ffmpeg', ['-v', 'error', '-nostdin', '-threads', '1', '-protocol_whitelist', 'file,pipe', '-format_whitelist', allowedFormats, '-ss', String(options.offsetSeconds), '-i', source,
-        '-t', String(options.durationSeconds), '-vn', '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', '-threads', '1', '-y', output])
-      const preview: MediaPreview = { kind: 'audio', audioPresent: true, atSeconds: options.offsetSeconds,
-        durationSeconds: Number.isFinite(duration) ? Math.min(options.durationSeconds, Math.max(0, duration - options.offsetSeconds)) : options.durationSeconds,
+      await command('ffmpeg', ['-v', 'error', '-nostdin', '-threads', '1', '-protocol_whitelist', 'file,pipe', '-format_whitelist', allowedFormats, '-ss', String(audioStart), '-i', source,
+        '-t', String(audioEnd - audioStart), '-vn', '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', '-threads', '1', '-y', output])
+      const audioData = await readFile(output)
+      const preview: MediaPreview = { kind: 'audio', audioPresent: true, atSeconds: audioStart,
+        durationSeconds: pcmWaveDuration(audioData), sourceAudioStartSeconds: sourceAudioStart,
+        ...(Number.isFinite(sourceAudioDuration) && { sourceAudioDurationSeconds: sourceAudioDuration }),
         ...(Number.isFinite(duration) && { sourceDurationSeconds: duration }),
-        file: { data: await readFile(output), mimeType: 'audio/wav', fileName: 'audio-preview.wav' } }
+        file: { data: audioData, mimeType: 'audio/wav', fileName: 'audio-preview.wav' } }
       if (options.transcribe !== false) {
         try {
           const prefix = join(dir, 'transcript')

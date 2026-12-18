@@ -70,6 +70,7 @@ export default defineKindTool({
                   if (used + cost > budget) { meta.previewOmitted = 'Batch inline budget reached; omitted coverage was not delivered.'; continue }
                   const coverage = { kind: preview.kind, atSeconds: preview.atSeconds, page: preview.page, durationSeconds: preview.durationSeconds,
                     sourceDurationSeconds: preview.sourceDurationSeconds, audioPresent: preview.audioPresent,
+                    sourceAudioStartSeconds: preview.sourceAudioStartSeconds, sourceAudioDurationSeconds: preview.sourceAudioDurationSeconds,
                     ...(audioPreview && { downloadableAudio: true, sha256: telegramAttachmentHash(preview.file) }) }
                   content.push({ type: 'text', text: JSON.stringify({ chatId, messageId: id, preview: coverage, sampled: preview.kind !== 'audio' }) })
                   content.push(...blocks); used += cost

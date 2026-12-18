@@ -8,13 +8,14 @@ import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import vm from 'node:vm'
 import ts from 'typescript'
+import { pcmWaveDuration } from '../server/utils/telegram-audio-coverage.ts'
 
 const available = !spawnSync('ffmpeg', ['-version']).error
 const require = createRequire(import.meta.url)
 const source = readFileSync(new URL('../server/utils/telegram-media-preview.ts', import.meta.url), 'utf8')
 const exports = {}
 vm.runInNewContext(ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText,
-  { exports, require, Buffer, AbortSignal, requestAbortSignal: () => undefined })
+  { exports, require: name => name === './telegram-audio-coverage' ? {pcmWaveDuration} : require(name), Buffer, AbortSignal, requestAbortSignal: () => undefined })
 test('real video decoding returns both sampled frames and full requested audio, with distinct coverage', { skip: !available && !process.env.CI }, async () => {
   assert(available, 'CI must install ffmpeg for real audio/video regression coverage')
   const dir = await mkdtemp(join(tmpdir(), 'telegram-av-test-'))
@@ -39,6 +40,13 @@ test('real video decoding returns both sampled frames and full requested audio, 
     const noAudio=await exports.telegramMediaPreview({path:silent,mimeType:'video/mp4',size:1,sha256:'test'}, {offsetSeconds:0,durationSeconds:1,transcribe:false})
     assert.equal(noAudio.filter(p=>p.kind==='audio').length,0)
     assert(noAudio.every(p=>p.audioPresent===false))
+    const shorter=join(dir,'shorter-audio.mp4')
+    execFileSync('ffmpeg',['-v','error','-f','lavfi','-i','testsrc=size=160x120:rate=5:duration=4','-f','lavfi','-i','sine=frequency=440:sample_rate=16000:duration=1','-c:v','mpeg4','-threads','1','-c:a','aac','-y',shorter])
+    const short=await exports.telegramMediaPreview({path:shorter,mimeType:'video/mp4',size:1,sha256:'test'},{offsetSeconds:0,durationSeconds:4,transcribe:false})
+    const actual=short.find(p=>p.kind==='audio')
+    assert(actual.durationSeconds<1.2)
+    assert(actual.sourceDurationSeconds>=4)
+    assert.equal(actual.durationSeconds,pcmWaveDuration(actual.file.data))
   }
   finally { await rm(dir,{recursive:true,force:true}) }
 })
