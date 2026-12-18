@@ -4,7 +4,7 @@ import { telegramChatContextSchema, suggestTelegramChatContext } from './telegra
 export const telegramNameRuleSchema = z.object({
   phrase: z.string().trim().min(2).max(80),
   business: z.string().trim().min(1).max(120),
-  relationship: telegramChatContextSchema.shape.relationship,
+  relationship: telegramChatContextSchema.shape.relationship.optional(),
 }).strict()
 export type TelegramNameRule = z.infer<typeof telegramNameRuleSchema>
 
@@ -19,9 +19,10 @@ export function classifyTelegramChatName(title = '', type = '', rules: TelegramN
   const distinct = new Set(matches.map(rule => JSON.stringify([rule.business, rule.relationship])))
   if (matches.length && distinct.size === 1) {
     const rule = matches[0]!
-    return telegramChatContextSchema.parse({ verification: 'confirmed', business: rule.business,
-      relationship: rule.relationship, readPolicy: 'review-first',
-      evidence: `Owner-confirmed name rule: titles containing “${rule.phrase}” identify ${rule.business} / ${rule.relationship}. Roles, current obligations and routing are not established by this rule.`,
+    return telegramChatContextSchema.parse({ ...suggestTelegramChatContext(title, type),
+      verification: rule.relationship === undefined ? 'suggested' : 'confirmed', business: rule.business,
+      ...(rule.relationship === undefined ? {} : { relationship: rule.relationship }), readPolicy: 'review-first',
+      evidence: `Owner-confirmed name rule: titles containing “${rule.phrase}” identify business ${rule.business}${rule.relationship === undefined ? '; relationship remains tentative' : ` / ${rule.relationship}`}. Roles, current obligations and routing are not established by this rule.`,
     })
   }
   const hint = suggestTelegramChatContext(title, type)

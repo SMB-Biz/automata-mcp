@@ -21,17 +21,23 @@ const classifyPreserved = ref(0)
 const rulePhrase = ref('')
 const ruleBusiness = ref('')
 const ruleRelationship = ref<TelegramChatContext['relationship']>('x-business')
+const businessAliases = ref('')
 const questions = ref<Array<{ chatId: string, title: string, business: string, relationship: string }>>([])
 const { busy, run } = useApiAction()
 async function classifyNames() {
   classifying.value = true
   try {
     await run(async () => {
+      const aliases = businessAliases.value.split('\n').filter(line => line.trim()).map(line => {
+        const parts = line.split('=')
+        if (parts.length !== 2 || !parts[0]?.trim() || !parts[1]?.trim()) throw new Error('Use one name = business per line.')
+        return { phrase: parts[0].trim(), business: parts[1].trim() }
+      })
       let more = true
       while (more && classifying.value) {
         const result = await $fetch<{ nextOffset: number, total: number, hasMore: boolean, saved: number, confirmed: number, preserved: number, unresolved: number, questions: typeof questions.value }>(`/api/instances/${props.instanceId}/chat-context/classify`, {
-          method: 'POST', body: { offset: classifyOffset.value, rules: rulePhrase.value.trim() && ruleBusiness.value.trim()
-            ? [{ phrase: rulePhrase.value, business: ruleBusiness.value, relationship: ruleRelationship.value }] : [] },
+          method: 'POST', body: { offset: classifyOffset.value, rules: [...aliases, ...(rulePhrase.value.trim() && ruleBusiness.value.trim()
+            ? [{ phrase: rulePhrase.value, business: ruleBusiness.value, relationship: ruleRelationship.value }] : [])] },
         })
         classifyOffset.value = result.nextOffset
         classifyTotal.value = result.total
@@ -86,6 +92,8 @@ async function save() {
         <label>Confirmed relationship<select v-model="ruleRelationship" aria-label="Owner rule relationship" :disabled="busy" class="block w-full rounded border p-2"><option v-for="value in ['unknown', 'partner', 'team', 'client', 'vendor', 'personal', 'bot', 'x-business']" :key="value">{{ value }}</option></select></label>
       </div>
       <p class="text-sm">A filled name rule confirms only that business and relationship. “x-business” means former business; it never authorizes leaving, ignoring obligations or clearing messages.</p>
+      <label class="block">Other confirmed business names (optional)<textarea v-model="businessAliases" aria-label="Confirmed business name aliases" :disabled="busy" rows="4" maxlength="2000" placeholder="One name = business per line" class="block w-full rounded border bg-background p-2" /></label>
+      <p class="text-sm">Business aliases confirm only the business. Relationships and roles remain tentative. Do not add ambiguous abbreviations without checking the conversation.</p>
       <Button :disabled="busy || Boolean(rulePhrase.trim()) !== Boolean(ruleBusiness.trim())" @click="classifyNames">{{ classifyOffset ? 'Resume approved-chat labels' : 'Save approved-chat name labels' }}</Button>
       <Button v-if="classifying" variant="outline" @click="classifying = false">Pause after this batch</Button>
       <p v-if="classifyTotal" role="status">Checked {{ classifyOffset }} / {{ classifyTotal }} approved IDs. Saved {{ classifySaved }}: {{ classifyConfirmed }} owner-rule labels, {{ classifyUnresolved }} tentative/unknown; {{ classifyPreserved }} existing profiles preserved.</p>
