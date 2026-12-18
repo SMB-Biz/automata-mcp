@@ -17,3 +17,5 @@ COPY --from=build /evolution/dist /evolution/dist
 COPY --from=build /evolution/node_modules/baileys/lib/Socket/chats.js /evolution/node_modules/baileys/lib/Socket/chats.js
 COPY --from=build /evolution/node_modules/baileys/lib/Utils/process-message.js /evolution/node_modules/baileys/lib/Utils/process-message.js
 COPY --from=build /evolution/node_modules/baileys/lib/Utils/helpful-read-state-recovery.mjs /evolution/node_modules/baileys/lib/Utils/helpful-read-state-recovery.mjs
+
+COPY --from=build /evolution/node_modules/baileys/lib/Socket/messages-send.js /evolution/node_modules/baileys/lib/Socket/messages-send.js

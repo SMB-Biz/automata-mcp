@@ -3,7 +3,7 @@
  * bad MAC/decryption is ignored. Phone response is authenticated by the existing
  * Signal protocol path, correlated to one request and checked before any write.
  */
-import { createHmac, hkdfSync, timingSafeEqual } from 'node:crypto';
+import { createHmac, hkdfSync, timingSafeEqual, randomBytes } from 'node:crypto';
 import { gunzipSync } from 'node:zlib';
 const MAX_BYTES = 16 * 1024 * 1024;
 const MAX_RECORDS = 50000;
@@ -92,11 +92,11 @@ export async function requestReadStateRecovery(creds, send) {
   const state = sessions.get(creds);
   if (!state || Date.now() - state.lastAsked < 120000) return false;
   state.lastAsked = Date.now();
-  const request = { id: null, until: Date.now() + 120000, answering: false };
+  const request = { id: state.dependencies.generateId?.() ?? ('3EB0' + randomBytes(18).toString('hex').toUpperCase()), until: Date.now() + 120000, answering: false };
   state.request = request;
   try {
-    request.id = await send({ peerDataOperationRequestType: 8,
-      syncdCollectionFatalRecoveryRequest: { collectionName: 'regular_low', timestamp: Math.floor(Date.now() / 1000) } });
+    await send({ peerDataOperationRequestType: 8,
+      syncdCollectionFatalRecoveryRequest: { collectionName: 'regular_low', timestamp: Math.floor(Date.now() / 1000) } }, request.id);
     console.info(JSON.stringify({ event: 'helpful_read_state_recovery_requested', collection: 'regular_low' }));
     return true;
   } catch { state.request = null; return false; }
@@ -110,7 +110,10 @@ export async function acceptReadStateRecovery(creds, message, response) {
   const normalize = jid => typeof jid === 'string' ? jid.replace(/:\d+(?=@)/, '') : '';
   const own = [creds.me?.id, creds.me?.lid].filter(Boolean).map(normalize);
   const source = message.key?.participant ?? message.participant ?? message.key?.remoteJid;
-  if (message.key?.fromMe !== true || !own.includes(normalize(message.key?.remoteJid)) || !own.includes(normalize(source))) return false;
+  if (message.key?.fromMe !== true || !own.includes(normalize(message.key?.remoteJid)) || !own.includes(normalize(source))) {
+    console.warn(JSON.stringify({ event: 'helpful_read_state_recovery_origin_refused', ownDirection: message.key?.fromMe === true, ownChat: own.includes(normalize(message.key?.remoteJid)), ownSender: own.includes(normalize(source)) }));
+    return false;
+  }
   // If the sender device is exposed, only device zero (the primary) is allowed.
   const device = /:(\d+)@/.exec(source ?? '');
   if (device && Number(device[1]) !== 0) return false;

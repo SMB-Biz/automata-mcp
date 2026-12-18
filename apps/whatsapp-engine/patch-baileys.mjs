@@ -46,3 +46,10 @@ source = replaceOnce(source, '                    if (response) {\n', `         
 `);
 writeFileSync(path, source);
 copyFileSync(join(dirname(fileURLToPath(import.meta.url)), 'read-state-recovery.mjs'), join(lib, 'Utils/helpful-read-state-recovery.mjs'));
+
+path = join(lib, 'Socket/messages-send.js'); source = readFileSync(path, 'utf8');
+source = replaceOnce(source, 'const sendPeerDataOperationMessage = async (pdoMessage) => {', 'const sendPeerDataOperationMessage = async (pdoMessage, helpfulMessageId) => {');
+source = replaceOnce(source, 'const meJid = jidNormalizedUser(authState.creds.me.id);', `const meJid = jidNormalizedUser(pdoMessage.peerDataOperationRequestType === 8 && authState.creds.me.lid ? authState.creds.me.lid : authState.creds.me.id);`);
+source = replaceOnce(source, 'const msgId = await relayMessage(meJid, protocolMessage, {', `const msgId = await relayMessage(meJid, protocolMessage, {
+            ...(helpfulMessageId && { messageId: helpfulMessageId }),`);
+writeFileSync(path, source);
