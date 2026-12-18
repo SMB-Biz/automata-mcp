@@ -48,9 +48,7 @@ export default defineKindTool({
     + 'even if this filtered page is empty, until hasMore is false. Pages may shift '
     + 'as activity changes; overlap and deduplicate chat IDs during monitoring. '
     + 'Do not report a partial listing as all chats. It carries no read or unread '
-    + 'status: whether the user has read a message is not available to this '
-    + 'connector, so say so rather than telling the user they have, or have no, '
-    + 'unread messages. Timestamps are UTC.',
+    + 'status itself. When granted, use list-unread-whatsapp-chats or get-whatsapp-read-status for provider-synchronized counts. Unknown status never means zero. Timestamps are UTC.',
   annotations: {
     readOnlyHint: true,
     destructiveHint: false,

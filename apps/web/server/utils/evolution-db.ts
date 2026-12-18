@@ -2054,3 +2054,29 @@ function toUnixSeconds(value: string | undefined, field: string): number | undef
   const parsed = parseDateBound(value, field)
   return parsed && Math.floor(parsed.getTime() / 1000)
 }
+
+/** Incoming unread records only; provider counters must agree before issuing read proofs.
+ * Read-only, exact instance/chat predicates. READ copies win over stale ACK copies. */
+export async function whatsappUnreadRows(instance: AppInstance, jid: string, limit = 51): Promise<MessageRecord[]> {
+  const { query } = await evolutionDbFor(instance)
+  const instanceId = await resolveEvolutionInstanceId(instance)
+  return await query(sql => sql<MessageRecord[]>`
+    WITH dedup AS (
+      SELECT DISTINCT ON (key->>'id') key, "pushName", "messageType", "messageTimestamp", message,
+        NULL::text[] AS mentioned, status
+      FROM "Message" WHERE "instanceId" = ${instanceId} AND key->>'remoteJid' = ${jid}
+        AND COALESCE((key->>'fromMe')::boolean, false) = false
+      ORDER BY key->>'id', CASE WHEN status IN ('READ','PLAYED') THEN 0 ELSE 1 END, "messageTimestamp" DESC, id DESC
+    ) SELECT key, "pushName", "messageType", "messageTimestamp", message, mentioned
+    FROM dedup WHERE status = 'DELIVERY_ACK'
+    ORDER BY "messageTimestamp" ASC, key->>'id' ASC LIMIT ${limit}
+  `)
+}
+
+export async function whatsappAttachmentRow(instance: AppInstance, jid: string, messageId: string): Promise<MessageRecord[]> {
+  const { query } = await evolutionDbFor(instance)
+  const instanceId = await resolveEvolutionInstanceId(instance)
+  return query(sql => sql<MessageRecord[]>`SELECT key, "pushName", "messageType", "messageTimestamp", message, NULL::text[] AS mentioned
+    FROM "Message" WHERE "instanceId" = ${instanceId} AND key->>'remoteJid' = ${jid} AND key->>'id' = ${messageId}
+    ORDER BY "messageTimestamp" DESC, id DESC LIMIT 1`)
+}

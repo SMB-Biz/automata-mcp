@@ -109,6 +109,9 @@ export default defineKindTool({
 
     // Asserts `jid` itself first, exactly as before; a linked partner is added
     // only when the token is scoped to it too.
+    const auth = useMcpAuth()
+    if (auth.kind !== 'whatsapp') throw createError({ statusCode: 403 })
+    await assertWhatsappReviewChat(auth, jid)
     const links = await lidLinks(instance)
     const chat = expandChat(scope, links, jid)
 

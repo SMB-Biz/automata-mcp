@@ -1,3 +1,4 @@
+import type { MessageRecord } from './evolution-db'
 import { assertNever } from '#shared/connection'
 import type { AppInstance } from './app-db'
 import type { EvolutionClient } from './evolution'
@@ -746,6 +747,12 @@ export async function listMessages(
     ? { ts: newestRow.messageTimestamp, id: newestRow.key.id }
     : undefined
 
+  return shapeWhatsappRecords(instance, chat, records, { hasMore, total, newest })
+}
+
+/** Shared attribution/content shaping for ordinary history and exact unread windows. */
+export async function shapeWhatsappRecords(instance: AppInstance, chat: readonly [string, ...string[]], records: MessageRecord[],
+  { hasMore = false, total, newest }: { hasMore?: boolean, total?: number, newest?: { ts: number, id: string } } = {}) {
   // What is in the payload at all, which the SQL cannot ask: see
   // `classifyContent`. The reaction filter has no second layer here — the query
   // reads `message->'reactionMessage'`, which is the payload the old

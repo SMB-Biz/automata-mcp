@@ -34,6 +34,7 @@ export async function findWhatsappMedia(auth: WhatsappAuth, jid: string, message
  * same person's other JID only if the token reaches it too.
  */
 export async function findScopedMessage(auth: WhatsappAuth, jid: string, messageId: string): Promise<StoredMessage> {
+  await assertWhatsappReviewChat(auth, jid)
   const links = await lidLinks(auth.instance)
   const chat = expandChat(auth.scope, links, jid)
 

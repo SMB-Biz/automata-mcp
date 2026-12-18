@@ -1,34 +1,10 @@
 import { z } from 'zod'
 import { chatJidSchema } from '~~/server/utils/chat-jid'
-
-/**
- * Write tool: send read receipts for received messages. The ids are looked up
- * together, in one read, inside the requested chat only (`storedMessageKeys`);
- * one missing id refuses the whole call. Changes what the sender sees (blue
- * ticks), so it is opt-in: "All actions" does not include it.
- */
 export default defineKindTool({
-  name: 'mark-whatsapp-read',
-  kind: 'whatsapp',
-  category: 'send',
-  summary: 'Marks received messages read; the sender may see blue ticks.',
-  title: 'Mark WhatsApp messages read',
-  optIn: true,
-  description:
-    'Mark received WhatsApp messages as read. The sender sees blue ticks when the account has read receipts on. '
-    + 'Pass the chat `jid` and message ids exactly as read-messages returned them; messages the account sent '
-    + 'are skipped. Only call this when the user asks. The account must be in the `open` state.',
+  name: 'mark-whatsapp-read', kind: 'whatsapp', category: 'send', title: 'Mark reviewed WhatsApp messages read', optIn: true,
+  summary: 'Marks only an exact fetched and reviewed oldest unread prefix; verifies provider state.',
+  description: 'After user authorization, mark only a fully reviewed routine consecutive prefix returned by read-unread-whatsapp-messages. Pass its ordered messageIds and the last safe message readProof. Never cross important, unchecked, uncertain or newer messages. Uses real WhatsApp read receipts and bounded chat synchronization. verified=false is not success. No outgoing messages are sent, but senders may see blue ticks. Eve is excluded.',
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
-  inputSchema: {
-    jid: chatJidSchema.describe('Chat identifier from list-chats or read-messages, exactly as returned'),
-    messageIds: z.array(z.string().min(1).max(200).regex(/^[A-Za-z0-9_-]+$/, 'a WhatsApp message id')).min(1).max(50),
-  },
-  handler: async ({ jid, messageIds }) => {
-    const keys = await storedMessageKeys(jid, messageIds, '[mark-read]')
-    const readMessages = keys.filter(key => !key.fromMe)
-      .map(key => ({ id: key.id, remoteJid: key.remoteJid, fromMe: false, ...(key.participant && { participant: key.participant }) }))
-    if (!readMessages.length) return { marked: 0, note: 'Every message given was sent by this account, so there was nothing to mark.' }
-    await sendWhatsApp('/chat/markMessageAsRead', readMessages[0]!.remoteJid, { readMessages })
-    return { marked: readMessages.length }
-  },
+  inputSchema: { jid: chatJidSchema, messageIds: z.array(z.string().regex(/^[A-Za-z0-9_-]{1,200}$/)).min(1).max(50), readProof: z.string().min(1).max(20000) },
+  handler: async ({ jid, messageIds, readProof }) => { const auth = useMcpAuth(); if (auth.kind !== 'whatsapp') throw createError({ statusCode: 403 }); return markWhatsappReviewed(auth, jid, messageIds, readProof) },
 })
