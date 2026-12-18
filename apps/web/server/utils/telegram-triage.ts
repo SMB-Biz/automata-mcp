@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
+import type { TransactionSql } from 'postgres'
 import type { McpAuth } from './mcp-auth'
 import type { AppInstance } from './app-db'
 import { archiveChatAllowed } from './telegram-archive-policy'
@@ -84,14 +85,7 @@ export async function continueTelegramTriageScan(auth: McpAuth, limit: number) {
         completed_sweeps = completed_sweeps + ${scan.complete ? 1 : 0}, next_attempt_at = now() + ${waitSeconds} * interval '1 second', lease_owner = NULL, lease_until = NULL
         WHERE token_id = ${auth.tokenId} AND lease_owner = ${owner}
         RETURNING next_offset, last_complete_at, completed_sweeps, sweep_started_at`
-      const queue = ids.length ? await tx`SELECT chat_id AS "chatId", unread_count AS "unreadCount", marked_unread AS "markedUnread",
-        status_error AS "statusError", last_status_at AS "lastStatusAt", last_fetched_at AS "lastFetchedAt",
-        last_verified_read_id AS "lastVerifiedReadId"
-        FROM app.telegram_triage_chats WHERE token_id = ${auth.tokenId} AND account_user_id = ${account} AND chat_id IN ${tx(ids)}
-        AND (unread_count > 0 OR marked_unread OR status_error IS NOT NULL)
-        ORDER BY last_offered_at NULLS FIRST, chat_id LIMIT 10 FOR UPDATE` : []
-      for (const row of queue) await tx`UPDATE app.telegram_triage_chats SET last_offered_at = now()
-        WHERE token_id = ${auth.tokenId} AND account_user_id = ${account} AND chat_id = ${row.chatId}`
+      const queue = await offerTelegramTriageWork(tx, auth, 10)
       const [counts] = ids.length ? await tx`SELECT count(*)::int AS observed,
         count(*) FILTER (WHERE status_error IS NOT NULL)::int AS unknown,
         count(*) FILTER (WHERE unread_count > 0 OR marked_unread OR status_error IS NOT NULL)::int AS pending
@@ -114,10 +108,13 @@ export async function continueTelegramTriageScan(auth: McpAuth, limit: number) {
   }
 }
 
-export async function recordTelegramTriageFetch(auth: McpAuth, chatId: string) {
+export async function recordTelegramTriageFetch(auth: McpAuth, chatId: string, state?: { asOf: string, unreadCount: number, markedUnread: boolean }, topicId?: number) {
   if (auth.kind !== 'telegram') return
   const sql = await appDb()
-  await sql`UPDATE app.telegram_triage_chats SET last_fetched_at = now()
+  await sql`UPDATE app.telegram_triage_chats SET last_fetched_at = ${state?.asOf ?? new Date().toISOString()}::timestamptz,
+    unread_count = CASE WHEN ${!!state && topicId === undefined} THEN ${state?.unreadCount ?? null} ELSE unread_count END,
+    marked_unread = CASE WHEN ${!!state && topicId === undefined} THEN ${state?.markedUnread ?? false} ELSE marked_unread END,
+    status_error = CASE WHEN ${!!state && topicId === undefined} THEN NULL ELSE status_error END
     WHERE token_id = ${auth.tokenId} AND account_user_id = ${auth.telegram.accountUserId!} AND chat_id = ${chatId}`
 }
 
@@ -139,9 +136,65 @@ export async function telegramTriageStatus(auth: McpAuth) {
   const ids = auth.scope.chatJids
   const [counts] = ids.length ? await sql`SELECT count(*)::int AS "observedChats",
     count(*) FILTER (WHERE status_error IS NOT NULL)::int AS "unknownStatusChats",
+    count(*) FILTER (WHERE unread_count > 0 OR marked_unread)::int AS "knownUnreadChats",
+    count(*) FILTER (WHERE status_error = 'Synced activity requires live unread verification.')::int AS "activityCandidates",
     count(*) FILTER (WHERE unread_count > 0 OR marked_unread OR status_error IS NOT NULL)::int AS "queuedChats",
     max(last_status_at) AS "lastStatusAt", max(last_fetched_at) AS "lastFetchedAt"
     FROM app.telegram_triage_chats WHERE token_id = ${auth.tokenId} AND account_user_id = ${auth.telegram.accountUserId!} AND chat_id IN ${sql(ids)}` : [{}]
   return { started: true, eligibleChats: ids.length, ...scan, ...counts,
     note: 'Metadata attempts only. Fetches do not prove review. Unknown statuses and unresolved content must remain unread.' }
+}
+
+
+/** A separate content lane: no Telegram RPC and no scan lease/cooldown dependency.
+ * Synced activity is discovery only; every candidate still requires a live unread
+ * fetch and actual review before an exact receipt can be used. */
+export async function pendingTelegramTriageWork(auth: McpAuth, limit: number) {
+  if (auth.kind !== 'telegram') throw createError({ statusCode: 403, message: 'Telegram required.' })
+  const ids = auth.scope.chatJids
+  const sql = await appDb()
+  const activity = await telegramTriageActivity(auth.instance, ids)
+  if (ids.length) {
+    const prior = await sql`SELECT chat_id, status_error, last_status_at, last_fetched_at FROM app.telegram_triage_chats
+      WHERE token_id = ${auth.tokenId} AND account_user_id = ${auth.telegram.accountUserId!} AND chat_id IN ${sql(ids)}`
+    const byId = new Map(prior.map(row => [row.chat_id as string, row]))
+    for (const item of activity) {
+      // Recheck exact consent even if the metadata source is faulty.
+      if (!ids.includes(item.chatId)) continue
+      const row = byId.get(item.chatId)
+      const checkedAt = Math.max(new Date(row?.status_error ? 0 : row?.last_status_at ?? 0).getTime(), new Date(row?.last_fetched_at ?? 0).getTime())
+      const activityAt = Math.max(new Date(item.lastMessageAt ?? 0).getTime(), item.unreadCount > 0 ? new Date(item.unreadAsOf ?? 0).getTime() : 0)
+      if (activityAt <= checkedAt) continue
+      await sql`INSERT INTO app.telegram_triage_chats(token_id, account_user_id, chat_id, unread_count, status_error, last_status_at)
+        VALUES(${auth.tokenId}, ${auth.telegram.accountUserId!}, ${item.chatId}, NULL, 'Synced activity requires live unread verification.', 'epoch')
+        ON CONFLICT(token_id, account_user_id, chat_id) DO UPDATE SET
+        status_error = CASE WHEN app.telegram_triage_chats.unread_count > 0 OR app.telegram_triage_chats.marked_unread
+          THEN app.telegram_triage_chats.status_error ELSE EXCLUDED.status_error END`
+    }
+  }
+  const workQueue = await sql.begin(tx => offerTelegramTriageWork(tx, auth, Math.min(limit, 30)))
+  return { pendingOnly: true, workQueue, triage: await telegramTriageStatus(auth),
+    note: 'Fast content queue from scoped saved statuses and synced activity; NO live Telegram scan was performed. Counts can be stale and activity is only a candidate. Fetch actual unread messages, review every safe-prefix message, then use exact receipts and verify the mark. Keep important, unchecked, unknown and Eve excluded content untouched. Process content before at most one background metadata batch; do not wait for a full sweep.' }
+}
+
+/** Reserve capacity for known unread/new activity, while still retrying unknowns.
+ * Thousands of old unknown statuses must not crowd the content lane out. */
+async function offerTelegramTriageWork(tx: TransactionSql<{}>, auth: McpAuth, take: number) {
+  if (auth.kind !== 'telegram' || !auth.scope.chatJids.length) return []
+  await tx`SELECT pg_advisory_xact_lock(hashtextextended(${`${auth.tokenId}:${auth.telegram.accountUserId}`}, 0))`
+  const knownQuota = Math.max(1, take - 2)
+  const queue = await tx`WITH ranked AS (
+    SELECT chat_id AS "chatId", unread_count AS "unreadCount", marked_unread AS "markedUnread",
+      status_error AS "statusError", last_status_at AS "lastStatusAt", last_fetched_at AS "lastFetchedAt",
+      last_verified_read_id AS "lastVerifiedReadId", last_offered_at,
+      (unread_count > 0 OR marked_unread OR status_error = 'Synced activity requires live unread verification.') IS TRUE AS actionable,
+      row_number() OVER (PARTITION BY ((unread_count > 0 OR marked_unread OR status_error = 'Synced activity requires live unread verification.') IS TRUE)
+        ORDER BY last_offered_at NULLS FIRST, chat_id) AS rank
+    FROM app.telegram_triage_chats WHERE token_id = ${auth.tokenId} AND account_user_id = ${auth.telegram.accountUserId!}
+      AND chat_id IN ${tx(auth.scope.chatJids)} AND (unread_count > 0 OR marked_unread OR status_error IS NOT NULL)
+    ) SELECT * FROM ranked ORDER BY CASE WHEN actionable AND rank <= ${knownQuota} THEN 0
+      WHEN NOT actionable AND rank <= 2 THEN 1 ELSE 2 END, last_offered_at NULLS FIRST, "chatId" LIMIT ${take}`
+  for (const row of queue) await tx`UPDATE app.telegram_triage_chats SET last_offered_at = now()
+    WHERE token_id = ${auth.tokenId} AND account_user_id = ${auth.telegram.accountUserId!} AND chat_id = ${row.chatId}`
+  return queue
 }

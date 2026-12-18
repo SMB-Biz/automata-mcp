@@ -61,3 +61,58 @@ test('durable checkpoint resumes after restart, respects lease and never advance
   busy = true
   await assert.rejects(m.continueTelegramTriageScan(auth, 100), e => e.statusCode === 409)
 })
+
+
+function pendingHarness(activity = [], prior = []) {
+  const calls = []
+  const sql = Object.assign(async (parts, ...values) => {
+    if (!parts.raw) return parts
+    const q = parts.join('?'); calls.push({ q, values })
+    if (q.includes('SELECT chat_id, status_error')) return prior
+    if (q.includes('WITH ranked')) return [{ chatId: '1', unreadCount: 3 }]
+    if (q.includes('SELECT next_offset')) return [{ nextOffset: 200 }]
+    if (q.includes('SELECT count(*)')) return [{ knownUnreadChats: 1, unknownStatusChats: 2000 }]
+    return []
+  }, { begin: async work => work(sql) })
+  const auth = { kind: 'telegram', instance: {}, tokenId: 'token', telegram: { accountUserId: 'account' }, scope: { chatJids: ['1', '2'] } }
+  const module = load({ appDb: async () => sql, telegramTriageActivity: async (_, ids) => { assert.equal(ids.join(','), '1,2'); return activity }, useTelegramBridge: () => { throw Error('Fast queue must not call Telegram') } })
+  return { calls, auth, module }
+}
+test('fast content queue bypasses Telegram scan cooldown and reserves known-work capacity', async () => {
+  const { module, auth, calls } = pendingHarness()
+  const result = await module.pendingTelegramTriageWork(auth, 20)
+  assert.equal(result.pendingOnly, true); assert.equal(result.workQueue[0].chatId, '1')
+  const queue = calls.find(c => c.q.includes('WITH ranked'))
+  assert(queue.q.includes('PARTITION BY')); assert(queue.q.includes('WHEN NOT actionable AND rank <= 2'))
+  assert(queue.values.includes(18)); assert(queue.values.includes(20))
+  assert(!calls.some(c => c.q.includes('lease_until') || c.q.includes('next_offset =')))
+  assert(calls.some(c => c.q.includes('pg_advisory_xact_lock')))
+})
+test('new synced activity is discovery only, exact-scope filtered, not a fabricated unread count', async () => {
+  const activity = [{ chatId: '1', lastMessageAt: new Date('2026-12-18T12:00:00Z'), unreadCount: 0 }, { chatId: 'Eve', lastMessageAt: new Date(), unreadCount: 20 }]
+  const { module, auth, calls } = pendingHarness(activity)
+  await module.pendingTelegramTriageWork(auth, 20)
+  const inserts = calls.filter(c => c.q.includes('INSERT INTO app.telegram_triage_chats'))
+  assert.equal(inserts.length, 1); assert(inserts[0].values.includes('1'))
+  assert(inserts[0].q.includes('NULL')); assert(inserts[0].q.includes('requires live unread verification'))
+  assert(!inserts[0].values.includes('Eve'))
+})
+test('failed scan timestamps cannot hide new activity; a real later content fetch can', async () => {
+  const item = { chatId: '1', lastMessageAt: new Date('2026-12-18T12:00:00Z'), unreadCount: 0 }
+  const prior = [{ chat_id: '1', status_error: 'flood_wait', last_status_at: new Date('2026-12-18T12:01:00Z') }]
+  const first = pendingHarness([item], prior)
+  await first.module.pendingTelegramTriageWork(first.auth, 20)
+  assert(first.calls.some(c => c.q.includes('INSERT INTO app.telegram_triage_chats')))
+  prior[0].last_fetched_at = new Date('2026-12-18T12:02:00Z')
+  const second = pendingHarness([item], prior)
+  await second.module.pendingTelegramTriageWork(second.auth, 20)
+  assert(!second.calls.some(c => c.q.includes('INSERT INTO app.telegram_triage_chats')))
+})
+test('fresh empty nonforum fetch clears stale pending status, but a topic cannot clear other topics', async () => {
+  const { module, auth, calls } = pendingHarness()
+  const state = { asOf: '2026-12-18T12:00:00Z', unreadCount: 0, markedUnread: false }
+  await module.recordTelegramTriageFetch(auth, '1', state)
+  const whole = calls.at(-1); assert.equal(whole.values[0], state.asOf); assert.equal(whole.values[1], true)
+  await module.recordTelegramTriageFetch(auth, '1', state, 680)
+  assert.equal(calls.at(-1).values[1], false)
+})

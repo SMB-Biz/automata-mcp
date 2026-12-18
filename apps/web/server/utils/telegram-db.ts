@@ -1091,3 +1091,16 @@ async function guarded<T>(what: string, query: () => Promise<T>): Promise<T> {
     throw createError({ statusCode: 503, statusMessage: 'Reading Telegram chats is temporarily unavailable', cause: error })
   }
 }
+
+
+/** Metadata candidate discovery from the existing sync; never a live read receipt. */
+export async function telegramTriageActivity(instance: AppInstance, ids: string[]) {
+  if (!ids.length) return []
+  const { query } = await telegramDbFor(instance)
+  return await guarded('read scoped triage activity', () => query(sql => sql<Array<{
+    chatId: string, lastMessageAt: Date | null, unreadCount: number, unreadAsOf: Date | null,
+  }>>`SELECT chat_id::text AS "chatId", last_message_at AS "lastMessageAt", unread_count AS "unreadCount",
+      unread_count_as_of AS "unreadAsOf" FROM telegram.chats
+    WHERE session_id = ${sessionIdOf(instance)} AND chat_id = ANY(${ids}::bigint[])
+      AND (unread_count > 0 OR last_message_at > now() - interval '10 minutes')`))
+}
