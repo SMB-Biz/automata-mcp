@@ -105,3 +105,13 @@ test('metadata batch scopes and excludes before provider requests, rejects unrel
  assert.equal(e.states.length,0);assert.equal(e.unknown.length,0);assert.equal(e.excludedCount,1)
  assert.deepEqual(excluded.counts(),{contentReads:0,writes:0})
 })
+
+test('targeted app-state diagnostics redact opaque keys and never serialize error payloads',()=>{
+ const logs=[], forwarded=[]
+ const base={warn:(...args)=>forwarded.push(args),child(){return this}}
+ const mod=load('../../whatsapp-engine/app-state-log.ts',{console:{warn:s=>logs.push(JSON.parse(s))}})
+ const logger=mod.helpfulStateLogger(base)
+ logger.warn({name:'regular_low',attempts:2,err:{message:'failed to find key ABCDEFGHIJKLMNOPQRSTUVWXYZ123456 to decode patch',data:{secret:'DO_NOT_LOG_THIS'},output:{statusCode:409}}},'app-state page failed')
+ assert.equal(logs.length,1);assert.equal(logs[0].collection,'regular_low');assert(!JSON.stringify(logs).includes('DO_NOT_LOG_THIS'));assert(!JSON.stringify(logs).includes('ABCDEFGHIJKLMNOPQRSTUVWXYZ123456'))
+ logger.warn({x:1},'unrelated');assert.equal(forwarded.length,1)
+})

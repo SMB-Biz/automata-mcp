@@ -3,7 +3,7 @@ const service = 'src/api/integrations/channel/whatsapp/whatsapp.baileys.service.
 let source = readFileSync(service, 'utf8');
 const method = '  public async markMessageAsRead(data: ReadMessageDto) {';
 if (source.split(method).length !== 2) throw Error('Unexpected pinned upstream read method');
-source = "import { boundedRead } from './helpful-bounded-read';\n" + source.replace(method, method + `
+source = "import { boundedRead } from './helpful-bounded-read';\nimport { helpfulStateLogger } from './helpful-app-state-log';\n" + source.replace(method, method + `
     if ((data as any).helpfulReadStates) {
       const jids = (data as any).jids;
       if (!Array.isArray(jids) || !jids.length || jids.length > 100 || jids.some((jid) => typeof jid !== 'string' || jid.length > 200)) {
@@ -50,8 +50,11 @@ source = "import { boundedRead } from './helpful-bounded-read';\n" + source.repl
       });
     }
 `);
+if (source.split('logger: P({ level: this.logBaileys }),').length !== 2) throw Error('Unexpected pinned socket logger');
+source = source.replace('logger: P({ level: this.logBaileys }),', 'logger: helpfulStateLogger(P({ level: this.logBaileys })),');
 writeFileSync(service, source);
 copyFileSync('/helpful/bounded-read.ts', 'src/api/integrations/channel/whatsapp/helpful-bounded-read.ts');
+copyFileSync('/helpful/app-state-log.ts', 'src/api/integrations/channel/whatsapp/helpful-app-state-log.ts');
 const route = 'src/api/routes/chat.router.ts';
 source = readFileSync(route, 'utf8');
 const anchor = "      .post(this.routerPath('markMessageAsRead'),";
