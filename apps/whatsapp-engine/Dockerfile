@@ -10,6 +10,10 @@ RUN git init && git remote add origin https://github.com/Operational-Intelligenc
 WORKDIR /evolution
 COPY apps/whatsapp-engine /helpful
 RUN cp -R /upstream/src ./src && cp /upstream/tsconfig.json ./tsconfig.json \
- && node /helpful/apply-patch.mjs && npm run build
+ && node /helpful/apply-patch.mjs && node /helpful/patch-baileys.mjs && npm run build
 FROM ghcr.io/operational-intelligence-inc/evolution-api-reforged:3.6.3@sha256:21ff286a69e2445718d1d7b4111e5c1e889644d5efd8299422a1489d71f3b79a
 COPY --from=build /evolution/dist /evolution/dist
+
+COPY --from=build /evolution/node_modules/baileys/lib/Socket/chats.js /evolution/node_modules/baileys/lib/Socket/chats.js
+COPY --from=build /evolution/node_modules/baileys/lib/Utils/process-message.js /evolution/node_modules/baileys/lib/Utils/process-message.js
+COPY --from=build /evolution/node_modules/baileys/lib/Utils/helpful-read-state-recovery.mjs /evolution/node_modules/baileys/lib/Utils/helpful-read-state-recovery.mjs

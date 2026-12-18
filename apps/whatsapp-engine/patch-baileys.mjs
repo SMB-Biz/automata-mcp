@@ -1,0 +1,48 @@
+import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { readFileSync, writeFileSync, copyFileSync } from 'node:fs';
+const require = createRequire(join(process.argv[2] ?? '/evolution', 'package.json'));
+const lib = dirname(require.resolve('baileys'));
+function replaceOnce(source, old, next) {
+  if (source.split(old).length !== 2) throw Error('Unexpected pinned Baileys recovery anchor');
+  return source.replace(old, next);
+}
+let path = join(lib, 'Socket/chats.js'), source = readFileSync(path, 'utf8');
+source = "import { registerReadStateRecovery, requestReadStateRecovery, buildRecoveryState } from '../Utils/helpful-read-state-recovery.mjs';\nimport { LTHashAntiTampering } from 'baileys-core';\n" + source;
+source = replaceOnce(source, '    const isAppStateConnectionActive = (connection) =>', `    registerReadStateRecovery(authState.creds, {
+        apply: async (recovery, stillRequested) => {
+            const connection = appStateConnection;
+            return appStatePatchMutex.mutex('regular_low', async () => {
+                if (!isAppStateConnectionActive(connection) || !stillRequested()) return false;
+                const current = await readAppState('regular_low');
+                if (current.version >= recovery.version) return false;
+                const next = await buildRecoveryState(recovery,
+                    ids => authState.keys.get('app-state-sync-key', ids),
+                    macs => {
+                        const lt = new LTHashAntiTampering();
+                        try { return lt.subtractThenAdd(Buffer.alloc(128), [], macs); }
+                        finally { lt.free(); }
+                    });
+                if (!isAppStateConnectionActive(connection) || !stillRequested()) return false;
+                await saveAppState('regular_low', next);
+                blockedCollections.delete('regular_low');
+                return true;
+            });
+        }
+    });
+    const isAppStateConnectionActive = (connection) =>`);
+source = replaceOnce(source, '        resyncAppState,\n', `        resyncAppState,
+        helpfulRepairReadState: send => requestReadStateRecovery(authState.creds, send),
+`);
+writeFileSync(path, source);
+path = join(lib, 'Utils/process-message.js'); source = readFileSync(path, 'utf8');
+source = "import { acceptReadStateRecovery } from './helpful-read-state-recovery.mjs';\n" + source;
+source = replaceOnce(source, '                    if (response) {\n', `                    if (response) {
+                        if (response.peerDataOperationRequestType === 8) {
+                            await acceptReadStateRecovery(creds, message, response);
+                            break;
+                        }
+`);
+writeFileSync(path, source);
+copyFileSync(join(dirname(fileURLToPath(import.meta.url)), 'read-state-recovery.mjs'), join(lib, 'Utils/helpful-read-state-recovery.mjs'));

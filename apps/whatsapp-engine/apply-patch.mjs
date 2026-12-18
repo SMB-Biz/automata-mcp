@@ -32,7 +32,15 @@ source = "import { boundedRead } from './helpful-bounded-read';\nimport { helpfu
           ORDER BY "messageTimestamp" ASC, key->>'id' ASC LIMIT \${limit}
         \`),
         read: async (keys) => this.client.readMessages(keys),
-        modify: async (last, jid) => this.client.chatModify({ markRead: true, lastMessages: [last] }, jid),
+        modify: async (last, jid) => {
+          try { return await this.client.chatModify({ markRead: true, lastMessages: [last] }, jid); }
+          catch (error) {
+            if (/app-state collection is not synchronized/.test(String(error?.message))) {
+              await (this.client as any).helpfulRepairReadState(this.client.sendPeerDataOperationMessage);
+            }
+            throw error;
+          }
+        },
         acknowledge: async (jid, ids) => {
           await this.prismaRepository.message.updateMany({
             where: { instanceId: this.instance.id, AND: [

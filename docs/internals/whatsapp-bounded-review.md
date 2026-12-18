@@ -26,3 +26,30 @@ Unread directory scans use metadataOnly listing (no last-message previews or pro
 Live testing reproduced Baileys7.2.0/baileys-core0.6.1 failing to decrypt the regular_low app-state collection, then rejecting chatModify with409 “app-state collection is not synchronized.” This matches open upstream report https://github.com/WhiskeySockets/Baileys/issues/3198, which also reproduces on7.2.4 and after re-pairing. A version bump or relink is not a tested remedy. Preserve keys, encryption and MAC/integrity verification. Never replace this with a local-database-only mark or report success from read receipts alone.
 
 The bounded action now attempts its exact chat-state change BEFORE sending read receipts, so this known synchronization failure stops before emitting a read receipt or mirroring read state. If any later step fails, verify the real provider state and report uncertainty; never broaden the target. User-facing errors explain the blocker without leaking internal URLs. Unread snapshots, text reading and media retrieval remain available; automated mark retries stay paused until a safe upstream/provider fix is live-tested.
+
+
+## Bounded recovery of the read-state collection
+
+The pinned library can remain stuck when the server’s `regular_low` snapshot
+cannot decrypt. An owner-authorized exact mark that fails at this step now
+requests peer operation 8 from the existing paired phone, once per two minutes.
+It does not send chat text or mark any message; the original failed mark remains
+a failure. Automatic marks stay paused until a controlled live test succeeds.
+
+Only an authenticated own-account response matching the outstanding request is
+accepted. An exposed sender device must be device zero. Only `regular_low` is
+supported. Compressed/uncompressed payloads are size-limited; records must have
+valid index/key/MAC fields. Keys come from the unchanged authenticated session.
+The complete LT hash must match the primary’s supplied hash, and a newer version
+is committed under the library’s existing collection mutex, with a final live
+connection/request check. No account/chat action from the recovered records is
+replayed. Eve, messages, chat rows, read receipts and approvals are not changed
+by recovery. A later exact read request must re-fetch/review and pass all proofs.
+Other collections, bad hashes, missing keys, unsolicited/replayed replies,
+regressions and stale connections refuse without overwriting the session.
+
+Protocol references: Baileys `PeerDataOperationRequestType` value 8 and
+`SyncDCollectionFatalRecoveryRequest`; whatsapp-rust pinned
+`ec30606e790b56e357213901eab07a3e2ebf18f4` `SyncdSnapshotRecovery` schema and
+`AppStateProcessor::apply_snapshot_recovery`. Unlike a permissive decoder,
+this does not ignore decryption or disable integrity verification.
