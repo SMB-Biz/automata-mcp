@@ -379,7 +379,9 @@ export function createBridgeServer(manager: SessionManager, config: BridgeConfig
       const body = req.method === 'POST' || req.method === 'PUT' ? await readJson(req, route.maxBody ?? MAX_BODY_BYTES) : undefined
       const action = /\/(send|mark-read|mark-unread)$/.test(path)
       if (action) console.info(JSON.stringify({ event: 'telegram_action', sessionId: id, route: route.label, outcome: 'started' }))
+      const startedAt = Date.now()
       const reply = await route.handle({ id, body, query: url.searchParams, signal: gone.signal })
+      if (/\/(read-state|read-states|unread-messages)$/.test(path)) console.info(JSON.stringify({ event: 'telegram_read_request', route: route.label, elapsedMs: Date.now() - startedAt, outcome: 'succeeded' }))
       if (action) console.info(JSON.stringify({ event: 'telegram_action', sessionId: id, route: route.label, outcome: 'succeeded' }))
       if (reply.stream) await sendStream(res, reply.status, reply.stream)
       else send(res, reply)

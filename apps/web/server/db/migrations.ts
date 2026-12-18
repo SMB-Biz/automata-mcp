@@ -1174,4 +1174,26 @@ export const APP_MIGRATIONS: AppMigration[] = [
       );
     `,
   },
+  {
+    name: '0039_telegram_triage_checkpoints',
+    sql: /* sql */ `
+      CREATE TABLE app.telegram_triage_scans (
+        token_id text PRIMARY KEY REFERENCES app.mcp_tokens(id) ON DELETE CASCADE,
+        account_user_id text NOT NULL, scope_hash text NOT NULL,
+        next_offset integer NOT NULL DEFAULT 0 CHECK(next_offset >= 0),
+        completed_sweeps integer NOT NULL DEFAULT 0,
+        sweep_started_at timestamptz NOT NULL DEFAULT now(), last_complete_at timestamptz,
+        next_attempt_at timestamptz NOT NULL DEFAULT now(),
+        lease_owner text, lease_until timestamptz
+      );
+      CREATE TABLE app.telegram_triage_chats (
+        token_id text NOT NULL REFERENCES app.mcp_tokens(id) ON DELETE CASCADE,
+        account_user_id text NOT NULL, chat_id text NOT NULL,
+        unread_count integer CHECK(unread_count >= 0), marked_unread boolean NOT NULL DEFAULT false,
+        status_error text, last_status_at timestamptz NOT NULL,
+        last_offered_at timestamptz, last_fetched_at timestamptz, last_verified_read_id integer,
+        PRIMARY KEY(token_id, account_user_id, chat_id)
+      );
+    `,
+  },
 ]

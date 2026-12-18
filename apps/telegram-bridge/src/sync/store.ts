@@ -463,6 +463,16 @@ export class SyncStore {
     return row
   }
 
+  /** One metadata lookup for a bounded unread scan, never one SQL roundtrip per chat. */
+  async readPeers(chatIds: string[]): Promise<Array<{ chat_id: string, access_hash: string | null }>> {
+    return await this.sql<Array<{ chat_id: string, access_hash: string | null }>>`
+      SELECT requested.chat_id::text, COALESCE(c.access_hash, u.access_hash)::text AS access_hash
+      FROM unnest(${chatIds}::bigint[]) AS requested(chat_id)
+      LEFT JOIN chats c ON c.session_id = ${this.sessionId} AND c.chat_id = requested.chat_id
+      LEFT JOIN users u ON u.session_id = ${this.sessionId} AND u.user_id = requested.chat_id
+      WHERE c.chat_id IS NOT NULL OR u.user_id IS NOT NULL`
+  }
+
   async userAccessHash(userId: string): Promise<string | null> {
     const [row] = await this.sql<{ access_hash: string | null }[]>`
       SELECT access_hash FROM users WHERE session_id = ${this.sessionId} AND user_id = ${userId}`

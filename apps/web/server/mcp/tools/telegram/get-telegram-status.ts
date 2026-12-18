@@ -28,7 +28,8 @@ export default defineKindTool({
   },
   inputSchema: {},
   handler: async () => {
-    const { instance } = useMcpAuth()
-    return { ...await getTelegramStatus(instance), archive: await telegramArchiveStatus(instance.id) }
+    const auth = useMcpAuth()
+    const { instance } = auth
+    return { ...await getTelegramStatus(instance), archive: await telegramArchiveStatus(instance.id), triage: await telegramTriageStatus(auth) }
   },
 })

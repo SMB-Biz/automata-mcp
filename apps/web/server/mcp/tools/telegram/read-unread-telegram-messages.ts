@@ -22,6 +22,7 @@ export default defineKindTool({
       const messages = page.messages.map(message => ({ ...message,
         readReceipt: issueTelegramReadReceipt(`${auth.telegram.apiKey}:${auth.telegram.accountUserId}`, auth.tokenId, chatId, message.messageId, now, topicId),
       }))
+      if (messages.length) await recordTelegramTriageFetch(auth, chatId)
       const last = messages.at(-1)
       return { ...page, chatContext: await telegramChatContextForRead(auth, chatId), messages, ...(last && { readReceipt: last.readReceipt }) }
     }

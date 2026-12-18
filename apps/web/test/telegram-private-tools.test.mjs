@@ -24,6 +24,11 @@ function harness(name, bridge = {}, extra = {}) {
   const auth = { kind: 'telegram', tokenId: 'token', telegram: { apiKey: 'test-key' },
     scope: { allChats: false, chatJids: ['42'], allTools: true, toolNames: [] } }
   const definition = load(`../server/mcp/tools/telegram/${name}.ts`, {
+    recordTelegramTriageFetch: async () => {}, recordTelegramTriageMark: async () => {},
+    telegramUnreadBatch: async ids => {
+      try { const r = await bridge.readStates(ids); return r }
+      catch { return ids.map(chatId => ({ chatId, error: 'unknown' })) }
+    },
     telegramChatContextForRead: async () => ({ profile: null }), telegramChatContexts: async () => new Map(),
     defineKindTool: d => d, useMcpAuth: () => auth, useTelegramBridge: () => bridge,
     assertChatAllowed: scopeModule.assertChatAllowed, scopedTelegramChatIds: s => s.chatJids,
@@ -54,7 +59,7 @@ test('unapproved chat is denied before any bridge read or mutation', async () =>
 })
 test('unread listing requests only scoped chats and exposes failure as unknown', async () => {
   const seen = []
-  const h = harness('list-unread-telegram-chats', { readState: async id => { seen.push(id); throw Error('offline') } })
+  const h = harness('list-unread-telegram-chats', { readStates: async ids => { seen.push(...ids); throw Error('offline') } })
   const page = await h.call({})
   assert.equal(seen.join(','), '42')
   assert.equal(page.chats.length, 0)
@@ -64,7 +69,7 @@ test('receipt permits exact returned message boundary, never newer messages', as
   let marked
   const h = harness('read-unread-telegram-messages', { unreadMessages: async () => ({ messages: [{ messageId: 12 }], hasMore: true }) })
   const page = await h.call({ chatId: '42' })
-  const write = harness('mark-telegram-read', { markRead: async (_, id) => { marked = id; return { ok: true } } })
+  const write = harness('mark-telegram-read', { markRead: async (_, id) => { marked = id; return { ok: true, verified: true, verifiedThroughId: id } } })
   await assert.rejects(write.call({ chatId: '42', messageId: 13, readReceipt: page.readReceipt }), /valid receipt/)
   assert.equal(marked, undefined)
   await write.call({ chatId: '42', messageId: 12, readReceipt: page.readReceipt })
@@ -104,7 +109,7 @@ test('forum receipts cannot authorize a different topic or chat-wide action', as
   const h = harness('read-unread-telegram-messages', { unreadMessages: async () => ({ messages: [{ messageId: 12 }], topicId: 5 }) })
   const page = await h.call({ chatId: '42', topicId: 5 })
   let written
-  const w = harness('mark-telegram-read', { markRead: async (...args) => { written = args; return { verified: true } } })
+  const w = harness('mark-telegram-read', { markRead: async (...args) => { written = args; return { verified: true, verifiedThroughId: args[1] } } })
   await assert.rejects(w.call({ chatId: '42', messageId: 12, topicId: 6, readReceipt: page.readReceipt }), /valid receipt/)
   await assert.rejects(w.call({ chatId: '42', messageId: 12, readReceipt: page.readReceipt }), /valid receipt/)
   await w.call({ chatId: '42', messageId: 12, topicId: 5, readReceipt: page.readReceipt })
@@ -137,7 +142,7 @@ test('per-message receipts permit a checked safe prefix without authorizing a la
   const h = harness('read-unread-telegram-messages', { unreadMessages: async () => ({ messages: [{ messageId: 11 }, { messageId: 12 }, { messageId: 13 }], hasMore: false, topicId: 5 }) })
   const page = await h.call({ chatId: '42', topicId: 5 })
   const written = []
-  const w = harness('mark-telegram-read', { markRead: async (...args) => { written.push(args); return { verified: true } } })
+  const w = harness('mark-telegram-read', { markRead: async (...args) => { written.push(args); return { verified: true, verifiedThroughId: args[1] } } })
   const safeReceipt = page.messages[1].readReceipt
   await w.call({ chatId: '42', topicId: 5, messageId: 12, readReceipt: safeReceipt })
   assert.deepEqual(written, [['42', 12, 5]])
@@ -150,4 +155,14 @@ test('empty unread pages never create a safe-prefix receipt', async () => {
   const page = await h.call({ chatId: '42' })
   assert.equal(page.readReceipt, undefined)
   assert.equal(page.messages.length, 0)
+})
+
+
+test('a success-looking bridge response without the exact verified boundary is never reported as success', async () => {
+  const h = harness('read-unread-telegram-messages', { unreadMessages: async () => ({ messages: [{ messageId: 12 }], hasMore: false }) })
+  const page = await h.call({ chatId: '42' })
+  for (const result of [{ ok: true }, { verified: true, verifiedThroughId: 13 }]) {
+    const w = harness('mark-telegram-read', { markRead: async () => result })
+    await assert.rejects(w.call({ chatId: '42', messageId: 12, readReceipt: page.readReceipt }), e => e.statusCode === 502)
+  }
 })

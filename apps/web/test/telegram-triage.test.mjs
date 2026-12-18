@@ -1,0 +1,63 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import vm from 'node:vm'
+import ts from 'typescript'
+import * as crypto from 'node:crypto'
+
+function load(globals = {}, policy = {}) {
+  const source = readFileSync(new URL('../server/utils/telegram-triage.ts', import.meta.url), 'utf8')
+  const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
+  const exports = {}
+  vm.runInNewContext(js, { exports, console, ...globals, require: n => n === 'node:crypto' ? crypto : policy })
+  return exports
+}
+test('stable exact-ID scan covers every approved chat and wraps without recent-message reorder', () => {
+  const m = load(), ids = Array.from({ length: 257 }, (_, i) => String(i)).sort()
+  let offset = 0; const seen = []
+  for (let i = 0; i < 3; i++) { const page = m.telegramScanWindow(ids, offset, 100); seen.push(...page.batch); offset = page.next }
+  assert.equal(offset, 0); assert.deepEqual(seen, ids); assert.equal(new Set(seen).size, 257)
+  assert.equal(m.telegramScanWindow(ids, 99999, 100).start, 0)
+})
+test('one live RPC replaces per-chat calls and never leaks bridge-injected IDs or false zeros', async () => {
+  let calls = 0
+  const m = load({ useTelegramBridge: () => ({ readStates: async ids => { calls++; assert.equal(ids.join(','), '1,2,3'); return [{ chatId: '1', unreadCount: 0 }, { chatId: '2', error: 'offline' }, { chatId: '99', unreadCount: 5 }] } }) })
+  const states = await m.telegramUnreadBatch(['1', '2', '3'])
+  assert.equal(calls, 1); assert.equal(states.length, 3); assert.equal(states[0].unreadCount, 0)
+  assert.equal(states[1].unreadCount, undefined); assert.equal(states[2].unreadCount, undefined)
+  assert(states[1].error); assert(states[2].error)
+})
+test('failed batch preserves explicit retry delays and every ID as unknown', async () => {
+  const m = load({ useTelegramBridge: () => ({ readStates: async () => { throw { data: { code: 'telegram_flood_wait', retryAfterSeconds: 42 } } } }) })
+  const result = await m.telegramUnreadBatch(['1', '2'])
+  assert(result.every(s => s.retryAfterSeconds === 42 && s.unreadCount === undefined))
+})
+test('consent and persistent Eve exclusions are intersected before any live RPC or content read', async () => {
+  const m = load({ telegramArchiveChatDirectory: async () => [{ chatId: '1' }, { chatId: '2', title: 'renamed' }, { chatId: '3', title: 'Eve' }],
+    appDb: async () => async () => [{ chat_id: '2' }] }, { archiveChatAllowed: (c, ids) => ids.includes(c.chatId) && c.title !== 'Eve' })
+  assert.equal((await m.telegramAutomationChatIds({}, ['1', '2', '3'])).join(','), '1')
+  const auth = readFileSync(new URL('../server/utils/mcp-auth.ts', import.meta.url), 'utf8')
+  assert.match(auth, /chatJids: await telegramAutomationChatIds/)
+})
+test('durable checkpoint resumes after restart, respects lease and never advances before results persist', async () => {
+  const calls = []; const ids = Array.from({ length: 150 }, (_, i) => String(i)).sort()
+  const fingerprint = crypto.createHash('sha256').update(JSON.stringify(['account', ids])).digest('hex')
+  let busy = false, rowOffset = 100, bridgeIds
+  const sql = Object.assign(async (parts, ...values) => {
+    if (!parts.raw) return parts
+    const q = parts.join('?'); calls.push({ q, values })
+    if (q.includes('SELECT *, lease_until')) return [{ scope_hash: fingerprint, account_user_id: 'account', next_offset: rowOffset, busy }]
+    if (q.includes('SELECT token_id')) return [{ token_id: 'token' }]
+    if (q.includes('RETURNING next_offset')) { rowOffset = values[0]; return [{ next_offset: rowOffset, completed_sweeps: 1 }] }
+    if (q.includes('SELECT count(*)')) return [{ observed: 150, unknown: 0, pending: 0 }]
+    return []
+  }, { begin: async work => work(sql) })
+  const m = load({ appDb: async () => sql, createError: e => Object.assign(Error(e.message), e), useTelegramBridge: () => ({ readStates: async got => { bridgeIds = got; return got.map(chatId => ({ chatId, unreadCount: 0 })) } }) })
+  const auth = { kind: 'telegram', tokenId: 'token', telegram: { accountUserId: 'account' }, scope: { chatJids: ids } }
+  const result = await m.continueTelegramTriageScan(auth, 100)
+  assert.equal(bridgeIds.join(','), ids.slice(100).join(',')); assert.equal(result.coverage.nextOffset, 0)
+  assert.equal(result.coverage.metadataSweepAttemptedComplete, true); assert.equal(result.coverage.allStatusesVerified, true)
+  assert(calls.findIndex(c => c.q.includes('INSERT INTO app.telegram_triage_chats')) < calls.findIndex(c => c.q.includes('RETURNING next_offset')))
+  busy = true
+  await assert.rejects(m.continueTelegramTriageScan(auth, 100), e => e.statusCode === 409)
+})

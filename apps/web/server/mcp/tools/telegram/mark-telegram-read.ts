@@ -15,7 +15,16 @@ export default defineKindTool({
     if (auth.kind !== 'telegram' || !verifyTelegramReadReceipt(`${auth.telegram.apiKey}:${auth.telegram.accountUserId}`, auth.tokenId, chatId, messageId, readReceipt, Date.now(), topicId)) {
       throw createError({ statusCode: 403, message: 'A valid receipt for this token, chat and exact returned message boundary is required.' })
     }
-    try { return { ...await useTelegramBridge().markRead(chatId, messageId, topicId) } }
+    try {
+      const result = await useTelegramBridge().markRead(chatId, messageId, topicId)
+      if (result.verified !== true || result.verifiedThroughId !== messageId) throw createError({ statusCode: 502, message: 'Requested read boundary was not verified; reconcile status before retrying.', data: { code: 'read_unverified' } })
+      console.info(JSON.stringify({ event: 'telegram_read_verified', tokenId: auth.tokenId, chatId, topicId,
+        requestedThroughId: messageId, verifiedThroughId: result.verifiedThroughId, unreadCount: result.unreadCount,
+        chatUnreadCount: result.chatUnreadCount }))
+      try { await recordTelegramTriageMark(auth, chatId, messageId, result.chatUnreadCount ?? result.unreadCount) }
+      catch { console.warn(JSON.stringify({ event: 'telegram_triage_checkpoint_failed', tokenId: auth.tokenId })) }
+      return { ...result }
+    }
     catch (error) { relayBridgeError(error, 'mark Telegram messages read') }
   },
 })

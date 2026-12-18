@@ -1,3 +1,4 @@
+import { boundedTelegramRead, telegramReadError } from './read-deadline.ts'
 import { historyDays } from './sync/backfill-policy.ts'
 import { createHash } from 'node:crypto'
 import { readState, markRead, unreadPage, forumTopics, allForumTopicsRead } from './read-state.ts'
@@ -686,27 +687,52 @@ export class SessionManager {
   async chatReadStates(id: string, chatIds: string[]) {
     await this.row(id)
     const client = this.connectedClient(this.runtime(id))
-    const store = new SyncStore(this.sql, id)
-    const peers: Api.TypeInputPeer[] = []
-    for (const chatId of chatIds) peers.push((await peerFor(store, chatId)).peer)
-    const asOf = new Date().toISOString()
-    const result = await client.invoke(new Api.messages.GetPeerDialogs({ peers }))
-    return chatIds.map(chatId => {
-      const dialog = result.dialogs.find(d => d instanceof Api.Dialog && markedId(d.peer) === chatId)
-      return dialog instanceof Api.Dialog
-        ? { chatId, unreadCount: dialog.unreadCount, markedUnread: !!dialog.unreadMark, asOf }
-        : { chatId, error: 'Live unread state unavailable.' }
-    })
+    try {
+      return await boundedTelegramRead(client, `states:${JSON.stringify(chatIds)}`, async signal => {
+        const store = new SyncStore(this.sql, id)
+        const peers: Api.TypeInputPeer[] = []
+        const errors = new Map<string, string>()
+        const known = new Map((await store.readPeers(chatIds)).map(row => [row.chat_id, row]))
+        signal.throwIfAborted()
+        for (const chatId of chatIds) {
+          const row = known.get(chatId)
+          const peer = row ? inputPeerFor(chatId, row.access_hash) : undefined
+          if (peer) peers.push(peer)
+          else errors.set(chatId, 'Chat unavailable; live unread state unknown.')
+        }
+        const dialogs: Api.TypeDialog[] = []
+        for (let offset = 0; offset < peers.length; offset += 100) {
+          signal.throwIfAborted()
+          const result = await client.invoke(new Api.messages.GetPeerDialogs({ peers: peers.slice(offset, offset + 100) }))
+          dialogs.push(...result.dialogs)
+        }
+        signal.throwIfAborted()
+        const asOf = new Date().toISOString()
+        return chatIds.map(chatId => {
+          const dialog = dialogs.find(d => d instanceof Api.Dialog && markedId(d.peer) === chatId)
+          return dialog instanceof Api.Dialog
+            ? { chatId, unreadCount: dialog.unreadCount, markedUnread: !!dialog.unreadMark, asOf }
+            : { chatId, error: errors.get(chatId) ?? 'Live unread state unavailable.' }
+        })
+      }, async () => { await this.reconnect(id) })
+    }
+    catch (error) { telegramReadError(error) }
   }
 
   async chatReadState(id: string, chatId: string, topicId?: number, topicOffset?: { date: number, id: number, topic: number }) {
     await this.row(id)
     const client = this.connectedClient(this.runtime(id))
-    const store = new SyncStore(this.sql, id)
-    const { peer } = await peerFor(store, chatId)
-    const state = await readState(client, peer, chatId, topicId)
-    if (topicId === undefined) await store.updateReadSnapshot(state)
-    return { ...state, ...(state.forum && topicId === undefined && await forumTopics(client, peer, topicOffset)) }
+    try {
+      return await boundedTelegramRead(client, `state:${chatId}:${topicId}:${JSON.stringify(topicOffset)}`, async signal => {
+        const store = new SyncStore(this.sql, id)
+        const { peer } = await peerFor(store, chatId)
+        const state = await readState(client, peer, chatId, topicId)
+        signal.throwIfAborted()
+        if (topicId === undefined) await store.updateReadSnapshot(state)
+        return { ...state, ...(state.forum && topicId === undefined && await forumTopics(client, peer, topicOffset)) }
+      }, async () => { await this.reconnect(id) })
+    }
+    catch (error) { telegramReadError(error) }
   }
 
   async changeReadState(id: string, chatId: string, maxId?: number, topicId?: number) {
@@ -762,8 +788,14 @@ export class SessionManager {
   async unreadMessages(id: string, chatId: string, limit: number, afterId?: number, throughId?: number, topicId?: number) {
     await this.row(id)
     const client = this.connectedClient(this.runtime(id))
-    const { peer } = await peerFor(new SyncStore(this.sql, id), chatId)
-    return unreadPage(client, peer, chatId, limit, afterId, throughId, topicId)
+    try {
+      return await boundedTelegramRead(client, `unread:${chatId}:${limit}:${afterId}:${throughId}:${topicId}`, async signal => {
+        const { peer } = await peerFor(new SyncStore(this.sql, id), chatId)
+        signal.throwIfAborted()
+        return await unreadPage(client, peer, chatId, limit, afterId, throughId, topicId)
+      }, async () => { await this.reconnect(id) })
+    }
+    catch (error) { telegramReadError(error) }
   }
 
   /**
@@ -1483,7 +1515,8 @@ export class SessionManager {
     return new TelegramClient(session, apiId, apiHash, {
       connectionRetries: 5,
       autoReconnect: true,
-      floodSleepThreshold: 60,
+      floodSleepThreshold: 0,
+      requestRetries: 2,
       testServers: this.config.testServers,
       baseLogger: logger,
       deviceModel: 'Automata MCP',

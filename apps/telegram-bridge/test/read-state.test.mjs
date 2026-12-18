@@ -387,3 +387,23 @@ test('forum stale aggregate can recheck an explicit processed boundary without f
   assert.deepEqual(page.messages.map(m => m.messageId), [12])
   assert.equal(page.throughId, 12)
 })
+
+test('unread metadata resolves 100 peers in one SQL lookup and one Telegram RPC', async t => {
+  const ids = Array.from({ length: 100 }, (_, i) => String(i + 1)); let lookups = 0, rpcs = 0
+  t.mock.method(SyncStore.prototype, 'readPeers', async got => { lookups++; assert.deepEqual(got, ids); return got.map(chat_id => ({ chat_id, access_hash: '1' })) })
+  const { manager } = managerFixture(); manager.runtime = () => ({})
+  manager.connectedClient = () => client(async request => {
+    rpcs++; assert(request instanceof Api.messages.GetPeerDialogs); assert.equal(request.peers.length, 100)
+    return { dialogs: ids.map(id => new Api.Dialog({ peer: new Api.PeerUser({ userId: BigInt(id) }), topMessage: 1, readInboxMaxId: 0, readOutboxMaxId: 0, unreadCount: 1, notifySettings: new Api.PeerNotifySettings({}) })), chats: [] }
+  })
+  const states = await manager.chatReadStates('session', ids)
+  assert.equal(lookups, 1); assert.equal(rpcs, 1); assert.equal(states.length, 100)
+  assert(states.every(s => s.unreadCount === 1 && !s.error))
+})
+test('unknown peer in a batch is unknown rather than a false zero and does not prevent valid peers', async t => {
+  t.mock.method(SyncStore.prototype, 'readPeers', async () => [{ chat_id: '42', access_hash: '1' }])
+  const { manager } = managerFixture(); manager.runtime = () => ({})
+  manager.connectedClient = () => client()
+  const result = await manager.chatReadStates('session', ['42', '99'])
+  assert.equal(result[0].unreadCount, 5); assert.equal(result[1].unreadCount, undefined); assert(result[1].error)
+})

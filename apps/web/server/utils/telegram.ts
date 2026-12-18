@@ -500,9 +500,14 @@ export function relayBridgeError(error: unknown, action: string): never {
     throw createError({ statusCode: 503, message: telegramNotConfiguredMessage(action) })
   }
   const message = (error as { data?: { error?: unknown } } | undefined)?.data?.error
+  const body = (error as { data?: { code?: string, retryAfterSeconds?: number } })?.data
+  const transientRead = status === 504 && body?.code === 'telegram_read_timeout'
   const readVerificationError = status === 502 && ['read_unverified', 'read_rejected'].includes(String((error as { data?: { code?: string } })?.data?.code))
-  if (status !== undefined && ([400, 404, 409, 422, 429].includes(status) || readVerificationError) && typeof message === 'string') {
-    throw createError({ statusCode: status, message })
+  if (status !== undefined && ([400, 404, 409, 422, 429].includes(status) || readVerificationError || transientRead) && typeof message === 'string') {
+    throw createError({ statusCode: status, message, data: {
+      ...(body?.code && { code: body.code }),
+      ...(Number.isInteger(body?.retryAfterSeconds) && body!.retryAfterSeconds! > 0 && { retryAfterSeconds: body!.retryAfterSeconds }),
+    } })
   }
   console.error(`[telegram] could not ${action}: bridge answered ${status ?? (error as Error | undefined)?.message ?? 'nothing'}`)
   throw createError({
@@ -648,6 +653,11 @@ export function pairingView(bridge: BridgeSessionState, qr?: BridgeQr['qr']): Te
 }
 
 export interface TelegramReadState {
+  verified?: boolean
+  verifiedThroughId?: number
+  chatUnreadCount?: number
+  chatFullyRead?: boolean
+  fullyRead?: boolean
   chatId: string
   unreadCount: number
   markedUnread: boolean

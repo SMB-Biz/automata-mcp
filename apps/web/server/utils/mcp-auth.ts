@@ -355,7 +355,7 @@ export async function resolveMcpAuth(event: H3Event): Promise<McpAuth | undefine
         consentConfig.telegramAiConsentPart3, consentConfig.telegramAiConsentPart4].join('')
       const consented = consentedTelegramChats(consentJson, instance.id, telegram.accountUserId)
       base.scope = { ...base.scope, allChats: false,
-        chatJids: consented.filter(id => base.scope.allChats || base.scope.chatJids.includes(id)) }
+        chatJids: await telegramAutomationChatIds(instance, consented.filter(id => base.scope.allChats || base.scope.chatJids.includes(id))) }
       auth = { ...base, kind: 'telegram', telegram }
       break
     }
