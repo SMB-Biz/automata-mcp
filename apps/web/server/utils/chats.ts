@@ -135,6 +135,8 @@ export interface ChatMessage {
 export type UnreadableReason = 'encrypted-edit' | 'encrypted-content'
 
 export interface ChatQuery {
+  /** Metadata scans must never load last-message payloads before scope/exclusions. */
+  metadataOnly?: boolean
   /** Page size. */
   take?: number
   /** Rows to skip in the cached listing. */
@@ -474,6 +476,13 @@ async function withPreviews(instance: AppInstance, chats: ListedChat[]): Promise
  */
 export async function listChats(instance: AppInstance, query: ChatQuery = {}): Promise<ChatPage> {
   const { take = 200, skip = 0 } = query
+  if (query.metadataOnly) {
+    // The API fallback contains raw last-message bodies; refuse it for metadata-only scans.
+    if (!canReadMessages(instance)) throw createError({ statusCode: 503, message: 'Metadata-only chat listing requires the private message database.' })
+    const listing = await chatListing(instance, { limit: take, offset: skip })
+    if (listing.failed) throw createError({ statusCode: 503, message: 'Chat metadata is temporarily unavailable.' })
+    return { chats: listing.chats.map(({ lastRowId: _row, ...metadata }) => metadata), hasMore: skip + take < listing.total }
+  }
   const { page, listing } = await activityPage(instance, take, skip)
 
   // An empty first page is already the honest answer for a freshly paired

@@ -15,7 +15,7 @@ WORKDIR /app
 # Pinned local speech recognition. Audio never leaves this private service.
 FROM node:22.23.2-alpine AS speech
 RUN apk add --no-cache cmake g++ make git curl
-RUN git clone --depth 1 --branch v1.9.6 https://github.com/ggml-org/whisper.cpp /whisper \
+RUN for attempt in 1 2 3; do git clone --depth 1 --branch v1.9.6 https://github.com/ggml-org/whisper.cpp /whisper && break; rm -rf /whisper; sleep 2; done \
     && test "$(git -C /whisper rev-parse HEAD)" = "96ec4d9823e9d0211944172da35f9f29134af990" \
     && cmake -S /whisper -B /whisper/build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF -DGGML_BACKEND_DL=OFF -DWHISPER_BUILD_TESTS=OFF \
     && cmake --build /whisper/build --target whisper-cli --parallel 2

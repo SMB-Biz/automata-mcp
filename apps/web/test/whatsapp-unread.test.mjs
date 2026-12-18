@@ -60,7 +60,7 @@ function webHarness({ name='Work', allowed=true, count=2, rows=[row('a'),row('b'
   const mod=load('../server/utils/whatsapp-unread.ts',{
     assertChatAllowed:()=>{if(!allowed) throw fail({statusCode:403})},lidLinks:async()=>({}),expandChat:()=>({jids:['123@lid']}),chatLabels:async()=>new Map([['123@lid',name]]),
     createError:fail,evolutionClientForInstance:()=>async(path,options)=>{
-      if(path.includes('findChats'))return available?[{remoteJid:'123@lid',unreadCount:count,markedAsUnread:false}]:[]
+      if(path.includes('readStatesBounded'))return {states:available?[{jid:'123@lid',unreadCount:count,markedUnread:false}]:[]}
       writes++;return {boundedRead:bounded}
     },whatsappUnreadRows:async()=>{contentReads++;return rows},shapeWhatsappRecords:async(_i,_j,records)=>({messages:records.map(r=>({id:r.key.id,text:r.message.conversation})),protocolMessagesExcluded:0}),
   },{'./whatsapp-read-proof':proof})
@@ -93,4 +93,15 @@ test('provider errors identify the failed stage without a fake acknowledgement',
  const rows=[row('a')],h=harness(rows,'modify')
  await assert.rejects(engine.boundedRead(rows.map(r=>r.key),engine.digest(rows),h.deps),/bounded_read_app_state_failed/)
  assert(!h.calls.some(c=>c[0]==='ack'))
+})
+
+test('metadata batch scopes and excludes before provider requests, rejects unrelated response IDs',async()=>{
+ const h=webHarness()
+ const r=await h.mod.whatsappReadStatesBatch(h.auth,['123@lid','123@lid'])
+ assert.equal(r.states.length,1);assert.equal(r.states[0].jid,'123@lid');assert.equal(h.counts().contentReads,0);assert.equal(h.counts().writes,0)
+ const other=await h.mod.whatsappReadStatesBatch(h.auth,['456@lid']);assert.equal(other.states.length,0);assert.equal(other.unknown.length,1);assert.equal(other.unknown[0].jid,'456@lid')
+ const excluded=webHarness({name:'Eve'})
+ const e=await excluded.mod.whatsappReadStatesBatch(excluded.auth,['123@lid'])
+ assert.equal(e.states.length,0);assert.equal(e.unknown.length,0);assert.equal(e.excludedCount,1)
+ assert.deepEqual(excluded.counts(),{contentReads:0,writes:0})
 })

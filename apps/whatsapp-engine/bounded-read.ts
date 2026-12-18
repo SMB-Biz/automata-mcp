@@ -23,7 +23,17 @@ export async function boundedRead(keys: Row['key'][], expectedDigest: string, de
     || new Set(keys.map((k) => k.id)).size !== keys.length) throw new Error('Invalid reviewed keys');
   const step = async <T>(stage: string, work: () => Promise<T>): Promise<T> => {
     try { return await work(); } catch (error: any) {
-      console.warn(JSON.stringify({ event: 'helpful_bounded_read_failed', stage, errorClass: error?.name, code: error?.code, databaseCode: error?.meta?.code }));
+      const message = String(error?.message ?? '');
+      const reasons: Array<[RegExp, string]> = [
+        [/app state key not present/i, 'missing_app_state_key'], [/app-state collection is not synchronized/i, 'collection_not_synchronized'],
+        [/connection closed/i, 'connection_closed'], [/incomplete key/i, 'incomplete_message_key'],
+        [/expected not from me message to have participant/i, 'missing_group_participant'], [/missing timestamp/i, 'missing_timestamp'],
+        [/myAppStateKey.*not present/i, 'missing_patch_key'], [/mac|hash|hmac/i, 'patch_integrity_failed'], [/timed? out|timeout/i, 'timeout'],
+        [/app-state collection request failed/i, 'request_failed'],
+      ];
+      console.warn(JSON.stringify({ event: 'helpful_bounded_read_failed', stage, reason: reasons.find(([pattern]) => pattern.test(message))?.[1] ?? 'other',
+        errorClass: error?.name, code: error?.code, databaseCode: error?.meta?.code, libraryStatus: error?.output?.statusCode,
+        stackFrame: String(error?.stack ?? '').split('\n')[1]?.slice(0, 160) }));
       throw new Error(`bounded_read_${stage}_failed`);
     }
   };

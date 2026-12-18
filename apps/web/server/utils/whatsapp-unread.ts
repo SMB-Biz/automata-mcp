@@ -11,19 +11,47 @@ export async function assertWhatsappReviewChat(auth: Auth, jid: string) {
     throw createError({ statusCode: 403, message: 'This chat is excluded from messaging review.' })
   }
 }
-export async function whatsappReadState(auth: Auth, jid: string) {
-  await assertWhatsappReviewChat(auth, jid)
-  const response = await evolutionClientForInstance(auth.instance)<unknown>(`/chat/findChats/${encodeURIComponent(auth.instance.name)}`, {
-    method: 'POST', body: { where: { remoteJid: jid } }, timeout: 15000,
-  })
-  const row = Array.isArray(response) ? response.find(r => r.remoteJid === jid) : undefined
-  if (!row || !Number.isInteger(row.unreadCount) || row.unreadCount < 0 || typeof row.markedAsUnread !== 'boolean') {
-    throw createError({ statusCode: 503, message: 'WhatsApp unread state is unavailable; do not assume zero or mark this chat.' })
+/** Read only exact approved metadata, in provider batches; never fetch last-message payloads. */
+export async function whatsappReadStatesBatch(auth: Auth, requested: string[]) {
+  const jids = [...new Set(requested)]
+  if (jids.length > 250) throw createError({ statusCode: 400, message: 'Unread metadata batch too large.' })
+  const links = await lidLinks(auth.instance)
+  const expansions = jids.map(jid => { assertChatAllowed(auth.scope, jid); return { jid, chat: expandChat(auth.scope, links, jid) } })
+  const labels = await chatLabels(auth.instance, [...new Set(expansions.flatMap(e => e.chat.jids))])
+  const protectedName = (name: string) => /^eve|(?:^|[^a-z])eve(?:e|ai|bot)?(?:[^a-z]|$)/i.test(name)
+  const allowed = expansions.filter(e => !e.chat.jids.some(id => protectedName(labels.get(id) ?? ''))).map(e => e.jid)
+  const excludedCount = jids.length - allowed.length
+  const states: Array<{ jid: string, unreadCount: number, markedUnread: boolean, observedAt: string, source: string }> = []
+  const unknown: Array<{ jid: string, error: string }> = []
+  for (let offset = 0; offset < allowed.length; offset += 100) {
+    const batch = allowed.slice(offset, offset + 100)
+    let response: { asOf?: string, states?: Array<{ jid?: string, unreadCount?: number, markedUnread?: boolean }> }
+    try {
+      response = await evolutionClientForInstance(auth.instance)<{ asOf?: string, states?: Array<{ jid?: string, unreadCount?: number, markedUnread?: boolean }> }>(`/chat/readStatesBounded/${encodeURIComponent(auth.instance.name)}`, {
+        method: 'POST', body: { jids: batch }, timeout: 15000,
+      })
+    } catch {
+      unknown.push(...batch.map(jid => ({ jid, error: 'Provider state unavailable; keep queued and retry after checking the connection.' })))
+      continue
+    }
+    const byJid = new Map((Array.isArray(response.states) ? response.states : []).map(r => [r.jid, r]))
+    for (const jid of batch) {
+      const row = byJid.get(jid)
+      if (!row || !Number.isInteger(row.unreadCount) || row.unreadCount! < 0 || typeof row.markedUnread !== 'boolean') {
+        unknown.push({ jid, error: 'No synchronized chat state available. Unknown is not zero.' }); continue
+      }
+      states.push({ jid, unreadCount: row.unreadCount!, markedUnread: row.markedUnread,
+        observedAt: new Date().toISOString(), source: 'WhatsApp-synchronized provider snapshot' })
+    }
   }
-  return { jid, unreadCount: row.unreadCount as number, markedUnread: row.markedAsUnread as boolean,
-    observedAt: new Date().toISOString(), providerUpdatedAt: row.updatedAt,
-    source: 'WhatsApp-synchronized provider snapshot',
-    note: 'Exact JID only. Phone synchronization can lag; linked JIDs must be checked separately. Unknown is never zero.' }
+  return { states, unknown, excludedCount }
+}
+export async function whatsappReadState(auth: Auth, jid: string) {
+  const result = await whatsappReadStatesBatch(auth, [jid])
+  if (result.excludedCount) throw createError({ statusCode: 403, message: 'This chat is excluded from messaging review.' })
+  const state = result.states[0]
+  if (!state) throw createError({ statusCode: 503, message: 'WhatsApp unread state is unavailable; do not assume zero or mark this chat.' })
+  return { ...state, note: 'Exact JID only. Phone synchronization can lag; linked JIDs must be checked separately. Unknown is never zero.' }
 }
 export async function whatsappUnreadWindow(auth: Auth, jid: string, limit: number) {
   const state = await whatsappReadState(auth, jid)

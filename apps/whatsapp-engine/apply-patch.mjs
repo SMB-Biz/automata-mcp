@@ -4,6 +4,21 @@ let source = readFileSync(service, 'utf8');
 const method = '  public async markMessageAsRead(data: ReadMessageDto) {';
 if (source.split(method).length !== 2) throw Error('Unexpected pinned upstream read method');
 source = "import { boundedRead } from './helpful-bounded-read';\n" + source.replace(method, method + `
+    if ((data as any).helpfulReadStates) {
+      const jids = (data as any).jids;
+      if (!Array.isArray(jids) || !jids.length || jids.length > 100 || jids.some((jid) => typeof jid !== 'string' || jid.length > 200)) {
+        throw new BadRequestException('Expected 1-100 exact chat identifiers');
+      }
+      const rows = await this.prismaRepository.chat.findMany({
+        where: { instanceId: this.instance.id, remoteJid: { in: jids } },
+        select: { remoteJid: true, unreadMessages: true, markedAsUnread: true },
+      });
+      const byJid = new Map(rows.map((row) => [row.remoteJid, row]));
+      return { asOf: new Date().toISOString(), states: jids.map((jid) => {
+        const row = byJid.get(jid);
+        return row ? { jid, unreadCount: row.unreadMessages, markedUnread: row.markedAsUnread } : { jid, error: 'state_unavailable' };
+      }) };
+    }
     if ((data as any).helpfulBoundedReview) {
       const input = data as any;
       return boundedRead(input.readMessages, input.reviewDigest, {
@@ -41,7 +56,14 @@ const route = 'src/api/routes/chat.router.ts';
 source = readFileSync(route, 'utf8');
 const anchor = "      .post(this.routerPath('markMessageAsRead'),";
 if (source.split(anchor).length !== 2) throw Error('Unexpected pinned upstream router');
-source = source.replace(anchor, `      .post(this.routerPath('markMessageAsReadBounded'), ...guards, instanceSocketGuard, async (req, res) => {
+source = source.replace(anchor, `      .post(this.routerPath('readStatesBounded'), ...guards, async (req, res) => {
+        const response = await this.dataValidate<ReadMessageDto>({
+          request: req, schema: null, ClassRef: ReadMessageDto,
+          execute: (instance, data) => chatController.readMessage(instance, Object.assign(data, { helpfulReadStates: true })),
+        });
+        return res.status(HttpStatus.OK).json(response);
+      })
+      .post(this.routerPath('markMessageAsReadBounded'), ...guards, instanceSocketGuard, async (req, res) => {
         const response = await this.dataValidate<ReadMessageDto>({
           request: req, schema: null, ClassRef: ReadMessageDto,
           execute: (instance, data) => chatController.readMessage(instance, Object.assign(data, { helpfulBoundedReview: true })),

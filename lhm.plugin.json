@@ -1067,7 +1067,7 @@
     {
       "name": "list-unread-whatsapp-chats",
       "title": "List unread WhatsApp chats",
-      "description": "[WhatsApp] Check 25 directory entries per page for exact-JID provider-synchronized unread counts. Follow nextPage even if chats is empty until hasMore=false. Deduplicate overlapping pages when activity changes ordering. unknown lists failed or excluded statuses; unknown never means zero. Eve/possible Eve is excluded before retrieving content. No message body is returned and nothing is marked read. A snapshot can lag the phone. Linked privacy-alias and phone-number JIDs are separate read scopes; check both approved jids from list-chats.",
+      "description": "[WhatsApp] Check 100 directory entries per page for exact-JID provider-synchronized unread counts. Follow nextPage even if chats is empty until hasMore=false. Deduplicate overlapping pages when activity changes ordering. unknown lists unavailable states; excludedCount separately counts protected chats without exposing their IDs. Unknown never means zero. Eve/possible Eve is excluded before retrieving content. No message body is returned and nothing is marked read. A snapshot can lag the phone. Linked privacy-alias and phone-number JIDs are separate read scopes; check both approved jids from list-chats.",
       "inputSchema": {
         "type": "object",
         "properties": {
