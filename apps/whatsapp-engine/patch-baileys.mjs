@@ -60,12 +60,16 @@ source = replaceOnce(source, 'createParticipantNodes(meRecipients, meMsg || mess
                         recoveryControlPayload(additionalAttributes?.category, protocolMsg, message, meMsg || message), extraAttrs)`);
 writeFileSync(path, source);
 path = join(lib, 'Utils/app-state.js'); source = readFileSync(path, 'utf8');
-source = "import { snapshotNativeAudit } from './helpful-snapshot-audit.mjs';\n" + source;
-source = replaceOnce(source, "            throw error;\n", `            if (name === 'regular_low' && page.snapshot && error?.message === 'decryption failed') {
-                const audit = snapshotNativeAudit(page.snapshot, keys);
-                console.warn(JSON.stringify({ event: 'helpful_snapshot_crypto_audit', collection: name, ...audit }));
-            }
-            throw error;
-`);
+source = "import { snapshotNativeAudit, appStateKeyBytes } from './helpful-snapshot-audit.mjs';\n" + source;
+source = replaceOnce(source, '    const mutations = Object.create(null);', `    if (name === 'regular_low' && page.snapshot) {
+        const rawKeys = new Map(ids.map(id => [id, storedKeys[id]?.keyData]));
+        const audit = snapshotNativeAudit(page.snapshot, rawKeys);
+        console.warn(JSON.stringify({ event: 'helpful_snapshot_crypto_audit', collection: name, ...audit }));
+    }
+    const mutations = Object.create(null);`);
 writeFileSync(path, source);
 copyFileSync(join(dirname(fileURLToPath(import.meta.url)), 'snapshot-audit.mjs'), join(lib, 'Utils/helpful-snapshot-audit.mjs'));
+
+// Only byte representation changes; the original 32-byte key must survive intact.
+source = replaceOnce(source, '        const bytes = storedKeys[id]?.keyData;', '        const bytes = appStateKeyBytes(storedKeys[id]?.keyData);');
+writeFileSync(path, source);
