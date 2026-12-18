@@ -10,7 +10,7 @@ function harness({ denied=false, budget=500, mime='image/jpeg', fail='bad', prev
  const file={data:Buffer.from('original evidence'),mimeType:mime,fileName:'original.dat'}
  const source=readFileSync(new URL('../server/mcp/tools/whatsapp/download-whatsapp-media.ts',import.meta.url),'utf8')
  const js=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText
- vm.runInNewContext(js,{exports,Buffer,Set,JSON,defineKindTool:d=>d,require:n=>n==='zod'?{z}:n.endsWith('chat-jid')?{chatJidSchema:z.string()}:n.endsWith('telegram-media-preview')?{telegramMediaPreview:async()=>preview?[{kind:'pdf-page',page:1,file:{data:Buffer.from('preview'),mimeType:'image/jpeg'}}]:[]}:blocks,
+ vm.runInNewContext(js,{exports,Buffer,Set,JSON,defineKindTool:d=>d,require:n=>n==='zod'?{z}:n.endsWith('chat-jid')?{chatJidSchema:z.string()}:n.endsWith('telegram-media-preview')?{telegramMediaPreview:async()=>preview?[{kind:mime.startsWith('audio/')?'audio':'pdf-page',page:1,file:{data:mime.startsWith('audio/')?Buffer.alloc(40):Buffer.from('preview'),mimeType:mime.startsWith('audio/')?'audio/wav':'image/jpeg'}}]:[]}:blocks,
  useMcpAuth:()=>({kind:'whatsapp',instance:{id:'i'},tokenId:'t'}),assertWhatsappReviewChat:async()=>{if(denied)throw Error('denied')},createError:e=>Object.assign(Error(e.message),e),
  withMediaSlot:async(_i,work)=>{calls.push('slot');return work()},mediaInlineMaxBytes:()=>budget,mediaMaxBytes:()=>100,
  findWhatsappMedia:async(_a,_j,id)=>{calls.push(['lookup',id]);return{meta:{fileName:'original.dat'},id}},
@@ -46,4 +46,11 @@ test('audio/document identity is WhatsApp and shared response budget never overf
 })
 test('ambiguous IDs and overlarge batches are refused',async()=>{
  const h=harness();await assert.rejects(h.run({jid:'123@lid',messageId:'a',messageIds:['a']}));assert.throws(()=>h.run({jid:'123@lid',messageIds:['a','b','c','d','e','f']}))
+})
+
+test('budget pressure preserves a downloadable WAV instead of dropping all audio',async()=>{
+ const r=await harness({mime:'audio/ogg',preview:true,budget:60}).run({jid:'123@lid',messageId:'a',includeOriginal:false})
+ assert.equal(meta(r).inlineBytes,40);assert(meta(r).attachments[0].nativeAudioOmitted)
+ assert.equal(meta(r).attachments[0].previews.length,1)
+ assert(r.content.some(c=>c.type==='resource'&&c.resource.mimeType==='audio/wav'));assert(!r.content.some(c=>c.type==='audio'))
 })

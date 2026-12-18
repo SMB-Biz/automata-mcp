@@ -28,6 +28,10 @@ source = "import { boundedRead } from './helpful-bounded-read';\n" + source.repl
           });
           await this.updateChatUnreadMessages(jid);
         },
+      }).catch((error) => {
+        const safe = /^bounded_read_[a-z_]+$/.test(error.message) ? error.message : 'bounded_read_validation_failed';
+        console.warn(JSON.stringify({ event: 'helpful_bounded_read_refused', code: safe }));
+        throw new BadRequestException(safe);
       });
     }
 `);

@@ -11,3 +11,9 @@ Build `apps/whatsapp-engine/Dockerfile` at the repository root. It uses the exac
 Media remains explicitly opt-in. `download-whatsapp-media` uses existing scoped lookup, reference validation, full stored keys and byte-integrity checks. Up to5 files share one inline budget and one delivery-held connection slot. Originals use native image/audio or embedded resources. Local previews reuse the Telegram PDF/video/audio sandbox: first3PDFpages, up to4timestamped video frames, up to120seconds audio and optional local transcription. Temporary files are deleted. State actual coverage; previews are not full-file analysis. Source cap defaults25MiB, inline cap5MiB. Expired/view-once/oversized/corrupt/unsupported media is not silently analyzed. Authenticated links require the same token and may be unusable to ChatGPT path-token clients.
 
 Eve/name exclusions and scope checks precede new content reads. Operational logs contain IDs, timestamps, verification and counts, not private message bodies/media keys. Existing per-chat consent and permission gates remain authoritative. No automatic sends are introduced.
+
+## Live-test hardening
+
+Canonical message digests sort nested JSON object keys so postgres.js and Prisma decoders cannot disagree solely on object insertion order. Missing incoming fromMe values are normalized to false only after the database incoming predicate and proof checks. Engine failure logs contain stage/error class/codes and validation booleans, never raw messages or credentials. A failed receipt, app-state or acknowledgement step cannot produce a fabricated success.
+
+PDF previews require runtime fallback fonts and now include bounded per-page pdftotext extraction (first3pages,20,000characters/page) where available. Missing or scanned text is not inferred. WAV previews retain one downloadable copy when a second native-audio copy would exceed the shared inline budget, matching Telegram behavior; omitted coverage stays explicit.

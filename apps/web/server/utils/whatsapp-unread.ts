@@ -54,7 +54,7 @@ export async function markWhatsappReviewed(auth: Auth, jid: string, messageIds: 
     throw createError({ statusCode: 409, message: 'Read proof expired or unread prefix changed. Re-fetch and review; no read action was performed.' })
   }
   const result = await evolutionClientForInstance(auth.instance)<{ read?: string, boundedRead?: boolean }>(`/chat/markMessageAsReadBounded/${encodeURIComponent(auth.instance.name)}`, {
-    method: 'POST', body: { readMessages: rows.map(row => row.key), reviewDigest: whatsappReadDigest(rows) }, timeout: 20000,
+    method: 'POST', body: { readMessages: rows.map(row => ({ ...row.key, fromMe: false })), reviewDigest: whatsappReadDigest(rows) }, timeout: 20000,
   })
   if (!result.boundedRead) throw createError({ statusCode: 502, message: 'Provider did not verify bounded chat synchronization. Do not claim success or retry a broader mark.' })
   const after = await whatsappReadState(auth, jid)

@@ -50,3 +50,24 @@ test('real video decoding returns both sampled frames and full requested audio, 
   }
   finally { await rm(dir,{recursive:true,force:true}) }
 })
+
+test('PDF with an unembedded standard font yields readable page pixels and bounded exact text', { skip: (!available || spawnSync('pdftoppm',['-v']).error || spawnSync('pdftotext',['-v']).error) && !process.env.CI }, async()=>{
+  const stream='BT /F1 28 Tf 40 700 Td (Verified PDF text 314159) Tj ET\n'
+  const objects=[
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>',
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+    `<< /Length ${Buffer.byteLength(stream)} >>\nstream\n${stream}endstream`,
+  ]
+  let pdf='%PDF-1.4\n', offsets=[0]
+  objects.forEach((o,i)=>{offsets.push(Buffer.byteLength(pdf));pdf+=`${i+1} 0 obj\n${o}\nendobj\n`})
+  const xref=Buffer.byteLength(pdf)
+  pdf+=`xref\n0 ${objects.length+1}\n0000000000 65535 f \n`+offsets.slice(1).map(n=>`${String(n).padStart(10,'0')} 00000 n \n`).join('')+`trailer\n<< /Size ${objects.length+1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`
+  const previews=await exports.telegramMediaPreview({data:Buffer.from(pdf),mimeType:'application/pdf',fileName:'font.pdf'},{offsetSeconds:0,durationSeconds:1,transcribe:false})
+  assert.equal(previews.length,1);assert.equal(previews[0].kind,'pdf-page')
+  assert.match(previews[0].extractedText.text,/Verified PDF text 314159/)
+  assert.equal(previews[0].extractedText.truncated,false)
+  const pixels=execFileSync('ffmpeg',['-v','error','-i','pipe:0','-vf','scale=320:-1,format=gray','-frames:v','1','-f','rawvideo','pipe:1'],{input:previews[0].file.data})
+  assert([...pixels].filter(p=>p<180).length>80,'standard-font PDF must render visible text, not a blank page')
+})

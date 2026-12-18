@@ -7,7 +7,7 @@ import * as crypto from 'node:crypto'
 function load(path, globals = {}, imports = {}) {
   const exports = {}
   const js = ts.transpileModule(readFileSync(new URL(path, import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
-  vm.runInNewContext(js, { exports, Buffer, Date, Set, Map, JSON, console: { info() {} }, ...globals, require: n => imports[n] ?? (n === 'node:crypto' ? crypto : (() => { throw Error(n) })()) })
+  vm.runInNewContext(js, { exports, Buffer, Date, Set, Map, JSON, console: { info() {}, warn() {} }, ...globals, require: n => imports[n] ?? (n === 'node:crypto' ? crypto : (() => { throw Error(n) })()) })
   return exports
 }
 const proof = load('../server/utils/whatsapp-read-proof.ts')
@@ -80,4 +80,17 @@ test('changed prefix or content invalidates marking proof without provider mutat
   const h=webHarness(),page=await h.mod.readWhatsappUnread(h.auth,'123@lid',50)
   await assert.rejects(h.mod.markWhatsappReviewed(h.auth,'123@lid',['b'],page.messages[1].readProof))
   assert.equal(h.counts().writes,0)
+})
+
+test('provider and web digest ignore JSON decoder key order, and receipts use canonical false direction',async()=>{
+ const a=[row('a',{message:{b:2,a:{z:1,y:2}}})],b=[row('a',{message:{a:{y:2,z:1},b:2}})]
+ assert.equal(proof.whatsappReadDigest(a),engine.digest(b))
+ const rows=[row('a',{key:{id:'a',remoteJid:'123@lid'}})], h=harness(rows)
+ await engine.boundedRead([{...rows[0].key,fromMe:false}],engine.digest(rows),h.deps)
+ assert.equal(h.calls[0][1][0].fromMe,false);assert.equal(h.calls[1][1].key.fromMe,false)
+})
+test('provider errors identify the failed stage without a fake acknowledgement',async()=>{
+ const rows=[row('a')],h=harness(rows,'modify')
+ await assert.rejects(engine.boundedRead(rows.map(r=>r.key),engine.digest(rows),h.deps),/bounded_read_app_state_failed/)
+ assert(!h.calls.some(c=>c[0]==='ack'))
 })

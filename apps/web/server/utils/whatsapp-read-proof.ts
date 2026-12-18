@@ -1,7 +1,12 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto'
 export type ReadProofRow = { key: { id?: string | null } | null, message: unknown, messageTimestamp: number | null }
+function canonical(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonical)
+  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([k, v]) => [k, canonical(v)]))
+  return value
+}
 export function whatsappReadDigest(rows: ReadProofRow[]) {
-  return createHash('sha256').update(JSON.stringify(rows.map(r => [r.key?.id, r.messageTimestamp, r.message]))).digest('hex')
+  return createHash('sha256').update(JSON.stringify(rows.map(r => [r.key?.id, r.messageTimestamp, canonical(r.message)]))).digest('hex')
 }
 export function issueWhatsappReadProof(secret: string, token: string, instance: string, jid: string, rows: ReadProofRow[], now = Date.now()) {
   const body = Buffer.from(JSON.stringify([token, instance, jid, rows.map(r => r.key?.id), whatsappReadDigest(rows), now + 900000])).toString('base64url')

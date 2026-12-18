@@ -48,10 +48,16 @@ export default defineKindTool({
                 const { file: previewFile, ...coverage } = preview
                 if (preview.transcript) meta.transcripts ??= []
                 if (preview.transcript) (meta.transcripts as unknown[]).push(preview.transcript)
-                const cost = telegramAttachmentByteCost(previewFile)
+                let blocks: Array<ReturnType<typeof telegramAttachmentBlocks>[number]> = telegramAttachmentBlocks(previewFile, identity + '/preview', true, 'whatsapp')
+                let cost = telegramAttachmentByteCost(previewFile)
+                if (previewFile.mimeType.startsWith('audio/') && used + cost > budget && used + previewFile.data.length <= budget) {
+                  blocks = blocks.filter(block => block.type !== 'audio')
+                  cost = previewFile.data.length
+                  meta.nativeAudioOmitted = 'Inline budget: one downloadable WAV and transcript retained.'
+                }
                 if (used + cost > budget) { meta.previewOmitted = 'Shared inline budget reached; omitted coverage was not delivered.'; continue }
                 content.push({ type: 'text', text: JSON.stringify({ jid, messageId: id, preview: coverage, sampled: true }) })
-                content.push(...telegramAttachmentBlocks(previewFile, identity + '/preview', true, 'whatsapp')); used += cost
+                content.push(...blocks); used += cost
                 ;(meta.previews as unknown[]).push(coverage)
               }
             } catch { meta.previewError = 'Preview decode or transcription failed; do not claim to have analyzed it.' }

@@ -10,7 +10,7 @@ import type { TelegramAnalysisSource } from './telegram-media-spool'
 const run = promisify(execFile)
 export interface MediaPreviewOptions { offsetSeconds: number, durationSeconds: number, videoAtSeconds?: number[], transcribe?: boolean, language?: string }
 export type MediaPreview = { file: MediaFile, atSeconds?: number, page?: number, durationSeconds?: number,
-  transcript?: { text: string, engine: string, language: string, warning: string }, transcriptionError?: string, kind?: 'video-frame' | 'audio' | 'pdf-page', sourceDurationSeconds?: number, audioPresent?: boolean, sourceAudioStartSeconds?: number, sourceAudioDurationSeconds?: number }
+  transcript?: { text: string, engine: string, language: string, warning: string }, transcriptionError?: string, extractedText?: { text: string, method: 'pdftotext', page: number, truncated: boolean }, kind?: 'video-frame' | 'audio' | 'pdf-page', sourceDurationSeconds?: number, audioPresent?: boolean, sourceAudioStartSeconds?: number, sourceAudioDurationSeconds?: number }
 
 /** Bounded local derivatives only. Originals are never modified or executed.
  * No network protocols, shell, sender-supplied paths, or external AI services. */
@@ -87,7 +87,15 @@ export async function telegramMediaPreview(file: MediaFile | TelegramAnalysisSou
     else if (file.mimeType === 'application/pdf') {
       await command('pdftoppm', ['-f', '1', '-l', '3', '-scale-to', '1280', '-jpeg', source, join(dir, 'page')])
       for (const name of (await readdir(dir)).filter(n => /^page-\d+\.jpg$/.test(n)).sort()) {
-        previews.push({ kind: 'pdf-page', page: Number(name.match(/\d+/)![0]), file: { data: await readFile(join(dir, name)), mimeType: 'image/jpeg', fileName: name } })
+        const page = Number(name.match(/\d+/)![0])
+        let extractedText: MediaPreview['extractedText']
+        try {
+          const output = join(dir, `text-${page}.txt`)
+          await command('pdftotext', ['-f', String(page), '-l', String(page), '-enc', 'UTF-8', '-layout', source, output])
+          const text = await readFile(output, 'utf8')
+          extractedText = { text: text.slice(0, 20000), method: 'pdftotext', page, truncated: text.length > 20000 }
+        } catch { /* A scanned PDF may only have images; never invent text. */ }
+        previews.push({ kind: 'pdf-page', page, ...(extractedText && { extractedText }), file: { data: await readFile(join(dir, name)), mimeType: 'image/jpeg', fileName: name } })
       }
     }
     if (previews.reduce((n, p) => n + p.file.data.length, 0) > 20 * 1024 * 1024) throw new Error('Preview exceeds the response budget.')
