@@ -1196,4 +1196,21 @@ export const APP_MIGRATIONS: AppMigration[] = [
       );
     `,
   },
+  {
+    name: '0040_telegram_status_retry_health',
+    sql: /* sql */ `
+      ALTER TABLE app.telegram_triage_chats
+        ADD COLUMN last_attempt_at timestamptz,
+        ADD COLUMN next_retry_at timestamptz NOT NULL DEFAULT 'epoch',
+        ADD COLUMN failure_count integer NOT NULL DEFAULT 0,
+        ADD COLUMN observed_top_id integer;
+      UPDATE app.telegram_triage_chats SET last_attempt_at = last_status_at;
+      -- Older failed scans overwrote their success timestamp; do not claim it verified.
+      UPDATE app.telegram_triage_chats SET last_status_at = 'epoch' WHERE status_error IS NOT NULL;
+      ALTER TABLE app.telegram_triage_scans ADD COLUMN last_queue_check_at timestamptz;
+      CREATE INDEX telegram_triage_retry_due ON app.telegram_triage_chats(token_id, account_user_id, next_retry_at)
+        WHERE status_error IS NOT NULL;
+    `,
+  },
+
 ]

@@ -20,7 +20,7 @@ export default defineKindTool({
       const page = await useTelegramBridge().unreadMessages(chatId, limit, afterId, throughId, topicId)
       const now = Date.now()
       const messages = page.messages.map(message => ({ ...message,
-        readReceipt: issueTelegramReadReceipt(`${auth.telegram.apiKey}:${auth.telegram.accountUserId}`, auth.tokenId, chatId, message.messageId, now, topicId),
+        readReceipt: issueTelegramReadReceipt(`${auth.telegram.apiKey}:${auth.telegram.accountUserId}`, auth.tokenId, chatId, message.messageId, now, topicId, page.asOf),
       }))
       await recordTelegramTriageFetch(auth, chatId, page, topicId)
       const last = messages.at(-1)

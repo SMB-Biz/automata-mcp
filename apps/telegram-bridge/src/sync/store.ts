@@ -340,7 +340,8 @@ export class SyncStore {
     const latest = db`
       UPDATE chats SET
         last_message_at = GREATEST(chats.last_message_at, latest.date),
-        top_message_id = GREATEST(chats.top_message_id, latest.message_id)
+        top_message_id = GREATEST(chats.top_message_id, latest.message_id),
+        updated_at = now()
       FROM (
         SELECT chat_id, max(date) AS date, max(message_id) AS message_id
         FROM unnest(

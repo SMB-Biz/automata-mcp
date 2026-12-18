@@ -17,7 +17,7 @@ export async function readState(client: TelegramClient, peer: Api.TypeInputPeer,
     const topics = await client.invoke(new Api.messages.GetForumTopicsByID({ peer, topics: [topicId] }))
     const topic = topics.topics.find(t => t instanceof Api.ForumTopic && t.id === topicId)
     if (!(topic instanceof Api.ForumTopic) || topic.short || !Number.isInteger(topic.readInboxMaxId) || !Number.isInteger(topic.unreadCount)) throw new HttpError(404, 'Forum topic unavailable.', 'topic_unknown')
-    return { chatId, topicId, chatReadInboxMaxId: dialog.readInboxMaxId, forum: true, unreadCount: topic.unreadCount, markedUnread: !!dialog.unreadMark,
+    return { chatId, topicId, chatUnreadCount: dialog.unreadCount, chatReadInboxMaxId: dialog.readInboxMaxId, forum: true, unreadCount: topic.unreadCount, markedUnread: !!dialog.unreadMark,
       readInboxMaxId: topic.readInboxMaxId, readOutboxMaxId: topic.readOutboxMaxId,
       topMessageId: topic.topMessage, asOf }
   }

@@ -24,7 +24,7 @@ function harness(name, bridge = {}, extra = {}) {
   const auth = { kind: 'telegram', tokenId: 'token', telegram: { apiKey: 'test-key' },
     scope: { allChats: false, chatJids: ['42'], allTools: true, toolNames: [] } }
   const definition = load(`../server/mcp/tools/telegram/${name}.ts`, {
-    recordTelegramTriageFetch: async () => {}, recordTelegramTriageMark: async () => {},
+    recordTelegramTriageState: async () => {}, recordTelegramTriageFetch: async () => {}, recordTelegramTriageMark: async () => {},
     telegramUnreadBatch: async ids => {
       try { const r = await bridge.readStates(ids); return r }
       catch { return ids.map(chatId => ({ chatId, error: 'unknown' })) }

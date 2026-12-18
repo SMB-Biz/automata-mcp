@@ -700,6 +700,7 @@ export class SessionManager {
           if (peer) peers.push(peer)
           else errors.set(chatId, 'Chat unavailable; live unread state unknown.')
         }
+        const asOf = new Date().toISOString()
         const dialogs: Api.TypeDialog[] = []
         for (let offset = 0; offset < peers.length; offset += 100) {
           signal.throwIfAborted()
@@ -707,12 +708,11 @@ export class SessionManager {
           dialogs.push(...result.dialogs)
         }
         signal.throwIfAborted()
-        const asOf = new Date().toISOString()
         return chatIds.map(chatId => {
           const dialog = dialogs.find(d => d instanceof Api.Dialog && markedId(d.peer) === chatId)
           return dialog instanceof Api.Dialog
-            ? { chatId, unreadCount: dialog.unreadCount, markedUnread: !!dialog.unreadMark, asOf }
-            : { chatId, error: errors.get(chatId) ?? 'Live unread state unavailable.' }
+            ? { chatId, unreadCount: dialog.unreadCount, markedUnread: !!dialog.unreadMark, topMessageId: dialog.topMessage, asOf }
+            : { chatId, errorCode: 'dialog_unavailable', error: errors.get(chatId) ?? 'Telegram returned no current dialog; unread state is unavailable, not zero.' }
         })
       }, async () => { await this.reconnect(id) })
     }

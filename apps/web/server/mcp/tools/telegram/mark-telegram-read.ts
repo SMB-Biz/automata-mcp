@@ -21,7 +21,7 @@ export default defineKindTool({
       console.info(JSON.stringify({ event: 'telegram_read_verified', tokenId: auth.tokenId, chatId, topicId,
         requestedThroughId: messageId, verifiedThroughId: result.verifiedThroughId, unreadCount: result.unreadCount,
         chatUnreadCount: result.chatUnreadCount }))
-      try { await recordTelegramTriageMark(auth, chatId, messageId, result.chatUnreadCount ?? result.unreadCount) }
+      try { await recordTelegramTriageMark(auth, chatId, messageId, result.chatUnreadCount ?? result.unreadCount, result.asOf, result.markedUnread) }
       catch { console.warn(JSON.stringify({ event: 'telegram_triage_checkpoint_failed', tokenId: auth.tokenId })) }
       return { ...result }
     }

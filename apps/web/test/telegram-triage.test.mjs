@@ -4,12 +4,13 @@ import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
 import ts from 'typescript'
 import * as crypto from 'node:crypto'
+import * as receipts from '../server/utils/telegram-read-receipt.ts'
 
 function load(globals = {}, policy = {}) {
   const source = readFileSync(new URL('../server/utils/telegram-triage.ts', import.meta.url), 'utf8')
   const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
   const exports = {}
-  vm.runInNewContext(js, { exports, console, ...globals, require: n => n === 'node:crypto' ? crypto : policy })
+  vm.runInNewContext(js, { exports, console, Buffer, ...globals, require: n => n === 'node:crypto' ? crypto : n === './telegram-read-receipt' ? receipts : policy })
   return exports
 }
 test('stable exact-ID scan covers every approved chat and wraps without recent-message reorder', () => {
@@ -21,7 +22,7 @@ test('stable exact-ID scan covers every approved chat and wraps without recent-m
 })
 test('one live RPC replaces per-chat calls and never leaks bridge-injected IDs or false zeros', async () => {
   let calls = 0
-  const m = load({ useTelegramBridge: () => ({ readStates: async ids => { calls++; assert.equal(ids.join(','), '1,2,3'); return [{ chatId: '1', unreadCount: 0 }, { chatId: '2', error: 'offline' }, { chatId: '99', unreadCount: 5 }] } }) })
+  const m = load({ useTelegramBridge: () => ({ readStates: async ids => { calls++; assert.equal(ids.join(','), '1,2,3'); return [{ chatId: '1', unreadCount: 0, asOf: new Date().toISOString() }, { chatId: '2', error: 'offline' }, { chatId: '99', unreadCount: 5 }] } }) })
   const states = await m.telegramUnreadBatch(['1', '2', '3'])
   assert.equal(calls, 1); assert.equal(states.length, 3); assert.equal(states[0].unreadCount, 0)
   assert.equal(states[1].unreadCount, undefined); assert.equal(states[2].unreadCount, undefined)
@@ -52,7 +53,7 @@ test('durable checkpoint resumes after restart, respects lease and never advance
     if (q.includes('SELECT count(*)')) return [{ observed: 150, unknown: 0, pending: 0 }]
     return []
   }, { begin: async work => work(sql) })
-  const m = load({ appDb: async () => sql, createError: e => Object.assign(Error(e.message), e), useTelegramBridge: () => ({ readStates: async got => { bridgeIds = got; return got.map(chatId => ({ chatId, unreadCount: 0 })) } }) })
+  const m = load({ appDb: async () => sql, createError: e => Object.assign(Error(e.message), e), useTelegramBridge: () => ({ readStates: async got => { bridgeIds = got; return got.map(chatId => ({ chatId, unreadCount: 0, asOf: new Date().toISOString() })) } }) })
   const auth = { kind: 'telegram', tokenId: 'token', telegram: { accountUserId: 'account' }, scope: { chatJids: ids } }
   const result = await m.continueTelegramTriageScan(auth, 100)
   assert.equal(bridgeIds.join(','), ids.slice(100).join(',')); assert.equal(result.coverage.nextOffset, 0)
@@ -99,7 +100,7 @@ test('new synced activity is discovery only, exact-scope filtered, not a fabrica
 })
 test('failed scan timestamps cannot hide new activity; a real later content fetch can', async () => {
   const item = { chatId: '1', lastMessageAt: new Date('2026-12-18T12:00:00Z'), unreadCount: 0 }
-  const prior = [{ chat_id: '1', status_error: 'flood_wait', last_status_at: new Date('2026-12-18T12:01:00Z') }]
+  const prior = [{ chat_id: '1', status_error: 'flood_wait', last_status_at: new Date('2026-12-18T11:59:00Z'), last_attempt_at: new Date('2026-12-18T11:59:30Z') }]
   const first = pendingHarness([item], prior)
   await first.module.pendingTelegramTriageWork(first.auth, 20)
   assert(first.calls.some(c => c.q.includes('INSERT INTO app.telegram_triage_chats')))
@@ -108,11 +109,56 @@ test('failed scan timestamps cannot hide new activity; a real later content fetc
   await second.module.pendingTelegramTriageWork(second.auth, 20)
   assert(!second.calls.some(c => c.q.includes('INSERT INTO app.telegram_triage_chats')))
 })
-test('fresh empty nonforum fetch clears stale pending status, but a topic cannot clear other topics', async () => {
+test('fresh nonforum fetch saves a snapshot; topic-only count cannot clear aggregate unknown', async () => {
   const { module, auth, calls } = pendingHarness()
   const state = { asOf: '2026-12-18T12:00:00Z', unreadCount: 0, markedUnread: false }
   await module.recordTelegramTriageFetch(auth, '1', state)
-  const whole = calls.at(-1); assert.equal(whole.values[0], state.asOf); assert.equal(whole.values[1], true)
+  assert(calls.some(c => c.q.includes('INSERT INTO app.telegram_triage_chats')))
+  calls.length = 0
   await module.recordTelegramTriageFetch(auth, '1', state, 680)
-  assert.equal(calls.at(-1).values[1], false)
+  assert(!calls.some(c => c.q.includes('INSERT INTO app.telegram_triage_chats')))
+  await module.recordTelegramTriageFetch(auth, '1', { ...state, chatUnreadCount: 7 }, 680)
+  assert(calls.some(c => c.q.includes('INSERT INTO app.telegram_triage_chats') && c.values.includes(7)))
+})
+
+test('failed snapshots preserve unread counts and timestamps, with scoped exponential retry metadata', async () => {
+  const { module, auth, calls } = pendingHarness()
+  await module.storeTelegramTriageStates(Object.assign(async(parts,...values) => { calls.push({q:parts.join('?'),values}); return [] }), auth,
+    [{chatId:'1',error:'wait',errorCode:'telegram_flood_wait',retryAfterSeconds:27},{chatId:'Eve',unreadCount:0,asOf:new Date().toISOString()}], new Date().toISOString())
+  assert.equal(calls.length,1)
+  const conflict = calls[0].q.split('DO UPDATE SET')[1]
+  assert(!conflict.includes('unread_count =')); assert(!conflict.includes('marked_unread ='))
+  assert(!conflict.includes('last_status_at =')); assert(conflict.includes('next_retry_at'))
+  assert(calls[0].values.includes(27))
+})
+test('fresh status snapshots are monotonic and clear retry errors without marking Telegram read', async () => {
+  const { module, auth, calls } = pendingHarness()
+  await module.recordTelegramTriageState(auth,{chatId:'1',unreadCount:0,markedUnread:false,asOf:new Date().toISOString()})
+  const q = calls.find(c=>c.q.includes('INSERT INTO app.telegram_triage_chats')).q
+  assert(q.includes('status_error = NULL')); assert(q.includes('failure_count = 0'))
+  assert(q.includes('GREATEST(app.telegram_triage_chats.last_status_at'))
+  assert(q.includes('last_attempt_at'))
+})
+
+
+test('reviewed holds require exact fetched proof, unchanged nonforum metadata, current scope and future due time', async () => {
+  const now = Date.now(), asOf = new Date(now-1000).toISOString()
+  const auth = {kind:'telegram',instance:{},tokenId:'token',telegram:{apiKey:'key',accountUserId:'account'},scope:{chatJids:['1','2']}}
+  const h = {chatId:'1',throughId:10,readReceipt:receipts.issueTelegramReadReceipt('key:account','token','1',10,now,undefined,asOf)}
+  let meta = [{chatId:'1',forum:false,topMessageId:10,changedAt:new Date(now-2000)}], metadataIds
+  const sql = Object.assign(async parts => parts.raw ? [{chat_id:'1'}] : parts,{begin:async f=>f(sql)})
+  const api = load({appDb:async()=>sql,telegramTriageHoldMetadata:async(_,ids)=>{metadataIds=ids;return meta}})
+  assert.equal((await api.validatedTelegramReviewedHolds(auth,[h],now)).length,1)
+  meta[0].topMessageId=11
+  assert.equal((await api.validatedTelegramReviewedHolds(auth,[h],now)).length,0)
+  meta[0].topMessageId=10;meta[0].changedAt=new Date(now)
+  assert.equal((await api.validatedTelegramReviewedHolds(auth,[h],now)).length,0)
+  meta[0].changedAt=new Date(now-2000);meta[0].forum=true
+  assert.equal((await api.validatedTelegramReviewedHolds(auth,[h],now)).length,0)
+  meta[0].forum=false
+  assert.equal((await api.validatedTelegramReviewedHolds(auth,[{...h,dueAt:new Date(now-1).toISOString()}],now)).length,0)
+  assert.equal((await api.validatedTelegramReviewedHolds(auth,[h],now+16*60000)).length,0)
+  metadataIds=undefined
+  assert.equal((await api.validatedTelegramReviewedHolds(auth,[{...h,chatId:'Eve'}],now)).length,0)
+  assert.equal(metadataIds,undefined)
 })

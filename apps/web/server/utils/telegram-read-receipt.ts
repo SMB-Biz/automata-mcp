@@ -1,7 +1,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
 
-export function issueTelegramReadReceipt(key: string, tokenId: string, chatId: string, maxId: number, now = Date.now(), topicId?: number): string {
-  const body = Buffer.from(JSON.stringify([tokenId, chatId, maxId, now + 15 * 60_000, topicId ?? null])).toString('base64url')
+export function issueTelegramReadReceipt(key: string, tokenId: string, chatId: string, maxId: number, now = Date.now(), topicId?: number, observedAt?: string): string {
+  const body = Buffer.from(JSON.stringify([tokenId, chatId, maxId, now + 15 * 60_000, topicId ?? null, observedAt ?? null])).toString('base64url')
   return `${body}.${createHmac('sha256', key).update(body).digest('base64url')}`
 }
 
