@@ -83,3 +83,12 @@ source = source.replace(anchor, `      .post(this.routerPath('readStatesBounded'
       })
 ` + anchor);
 writeFileSync(route, source);
+
+// Protobuf JSON serializes bytes to base64. create() only assigns properties;
+// fromObject() actually restores byte fields when loading a persisted session.
+const authStore = 'src/utils/use-multi-file-auth-state-prisma.ts';
+source = readFileSync(authStore, 'utf8');
+const createKey = 'value = proto.Message.AppStateSyncKeyData.create(value);';
+if (source.split(createKey).length !== 2) throw Error('Unexpected pinned app-state auth-store decoder');
+source = source.replace(createKey, 'value = proto.Message.AppStateSyncKeyData.fromObject(value);');
+writeFileSync(authStore, source);

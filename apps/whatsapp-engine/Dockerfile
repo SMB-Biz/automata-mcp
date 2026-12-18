@@ -23,3 +23,5 @@ COPY --from=build /evolution/node_modules/baileys/lib/Socket/messages-send.js /e
 COPY --from=build /evolution/node_modules/baileys/lib/Utils/app-state.js /evolution/node_modules/baileys/lib/Utils/app-state.js
 COPY --from=build /evolution/node_modules/baileys/lib/Utils/helpful-snapshot-audit.mjs /evolution/node_modules/baileys/lib/Utils/helpful-snapshot-audit.mjs
 RUN cd /evolution && node --input-type=module -e "await import('baileys')"
+# Exercise the actual pinned protobuf implementation, not a mock of its API.
+RUN cd /evolution && node --input-type=module -e "import assert from 'node:assert/strict'; const {WAProto:proto}=await import('baileys'); const key=Buffer.alloc(32,7); const persisted=JSON.parse(JSON.stringify(proto.Message.AppStateSyncKeyData.create({keyData:key}))); assert.equal(typeof persisted.keyData,'string'); const decoded=proto.Message.AppStateSyncKeyData.fromObject(persisted); assert.deepEqual(Buffer.from(decoded.keyData),key); assert.equal(decoded.keyData.length,32);"
