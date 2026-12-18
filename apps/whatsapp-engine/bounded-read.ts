@@ -25,7 +25,7 @@ export async function boundedRead(keys: Row['key'][], expectedDigest: string, de
     try { return await work(); } catch (error: any) {
       const message = String(error?.message ?? '');
       const reasons: Array<[RegExp, string]> = [
-        [/app state key not present/i, 'missing_app_state_key'], [/app-state collection is not synchronized/i, 'collection_not_synchronized'],
+        [/app state key not present/i, 'missing_app_state_key'], [/app-state collection is not synchronized/i, 'collection_not_synchronized'], [/decryption failed/i, 'decryption_failed'],
         [/connection closed/i, 'connection_closed'], [/incomplete key/i, 'incomplete_message_key'],
         [/expected not from me message to have participant/i, 'missing_group_participant'], [/missing timestamp/i, 'missing_timestamp'],
         [/myAppStateKey.*not present/i, 'missing_patch_key'], [/mac|hash|hmac/i, 'patch_integrity_failed'], [/timed? out|timeout/i, 'timeout'],
@@ -46,9 +46,9 @@ export async function boundedRead(keys: Row['key'][], expectedDigest: string, de
         timestampTypes: [...new Set(rows.map(r => typeof r.messageTimestamp))] }));
       throw new Error('bounded_read_prefix_changed');
     }
-  await step('receipts', () => deps.read(rows.map((r) => ({ ...r.key, fromMe: false }))));
   const last = rows[rows.length - 1];
   await step('app_state', () => deps.modify({ key: { ...last.key, fromMe: false }, messageTimestamp: last.messageTimestamp }, jid));
+  await step('receipts', () => deps.read(rows.map((r) => ({ ...r.key, fromMe: false }))));
   await step('acknowledgement', () => deps.acknowledge(jid, rows.map((r) => r.key.id)));
   return { read: 'success', boundedRead: true, ids: rows.map((r) => r.key.id) };
 }

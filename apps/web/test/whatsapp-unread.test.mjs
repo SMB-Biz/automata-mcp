@@ -34,8 +34,8 @@ test('LID real read/app-state precede mirror, exact boundary leaves newer unchec
   const rows = [row('a'),row('b')], h=harness(rows)
   const result=await engine.boundedRead(rows.map(r=>r.key),engine.digest(rows),h.deps)
   assert.equal(result.boundedRead,true)
-  assert.deepEqual(h.calls.map(c=>c[0]),['read','modify','ack'])
-  assert.equal(h.calls[1][1].key.id,'b'); assert.equal(h.calls[1][1].messageTimestamp,100)
+  assert.deepEqual(h.calls.map(c=>c[0]),['modify','read','ack'])
+  assert.equal(h.calls[0][1].key.id,'b'); assert.equal(h.calls[0][1].messageTimestamp,100)
   assert(!JSON.stringify(h.calls).includes('"new"'))
 })
 test('rejects skipped, outgoing, mixed-chat, missing group participant and altered message before network action', async () => {
@@ -87,7 +87,7 @@ test('provider and web digest ignore JSON decoder key order, and receipts use ca
  assert.equal(proof.whatsappReadDigest(a),engine.digest(b))
  const rows=[row('a',{key:{id:'a',remoteJid:'123@lid'}})], h=harness(rows)
  await engine.boundedRead([{...rows[0].key,fromMe:false}],engine.digest(rows),h.deps)
- assert.equal(h.calls[0][1][0].fromMe,false);assert.equal(h.calls[1][1].key.fromMe,false)
+ assert.equal(h.calls[1][1][0].fromMe,false);assert.equal(h.calls[0][1].key.fromMe,false)
 })
 test('provider errors identify the failed stage without a fake acknowledgement',async()=>{
  const rows=[row('a')],h=harness(rows,'modify')
@@ -114,4 +114,10 @@ test('targeted app-state diagnostics redact opaque keys and never serialize erro
  logger.warn({name:'regular_low',attempts:2,err:{message:'failed to find key ABCDEFGHIJKLMNOPQRSTUVWXYZ123456 to decode patch',data:{secret:'DO_NOT_LOG_THIS'},output:{statusCode:409}}},'app-state page failed')
  assert.equal(logs.length,1);assert.equal(logs[0].collection,'regular_low');assert(!JSON.stringify(logs).includes('DO_NOT_LOG_THIS'));assert(!JSON.stringify(logs).includes('ABCDEFGHIJKLMNOPQRSTUVWXYZ123456'))
  logger.warn({x:1},'unrelated');assert.equal(forwarded.length,1)
+})
+
+test('broken app-state aborts before sending any read receipt or mirroring a database status',async()=>{
+ const rows=[row('a')], h=harness(rows,'modify')
+ await assert.rejects(engine.boundedRead(rows.map(r=>r.key),engine.digest(rows),h.deps),/bounded_read_app_state_failed/)
+ assert.deepEqual(h.calls.map(c=>c[0]),['modify'])
 })

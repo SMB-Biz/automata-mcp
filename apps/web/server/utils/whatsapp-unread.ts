@@ -81,9 +81,14 @@ export async function markWhatsappReviewed(auth: Auth, jid: string, messageIds: 
     || !verifyWhatsappReadProof(auth.instance.api_key!, auth.tokenId, auth.instance.id, jid, rows, proof)) {
     throw createError({ statusCode: 409, message: 'Read proof expired or unread prefix changed. Re-fetch and review; no read action was performed.' })
   }
-  const result = await evolutionClientForInstance(auth.instance)<{ read?: string, boundedRead?: boolean }>(`/chat/markMessageAsReadBounded/${encodeURIComponent(auth.instance.name)}`, {
-    method: 'POST', body: { readMessages: rows.map(row => ({ ...row.key, fromMe: false })), reviewDigest: whatsappReadDigest(rows) }, timeout: 20000,
-  })
+  let result: { read?: string, boundedRead?: boolean }
+  try {
+    result = await evolutionClientForInstance(auth.instance)<{ read?: string, boundedRead?: boolean }>(`/chat/markMessageAsReadBounded/${encodeURIComponent(auth.instance.name)}`, {
+      method: 'POST', body: { readMessages: rows.map(row => ({ ...row.key, fromMe: false })), reviewDigest: whatsappReadDigest(rows) }, timeout: 20000,
+    })
+  } catch {
+    throw createError({ statusCode: 503, message: 'WhatsApp could not verify the bounded read-state change. Keep these messages unread and report the blocker; do not retry unchanged requests or use a broader/database-only fallback. Reading messages and attachments remains available.' })
+  }
   if (!result.boundedRead) throw createError({ statusCode: 502, message: 'Provider did not verify bounded chat synchronization. Do not claim success or retry a broader mark.' })
   const after = await whatsappReadState(auth, jid)
   const remaining = await whatsappUnreadRows(auth.instance, jid, 51)
