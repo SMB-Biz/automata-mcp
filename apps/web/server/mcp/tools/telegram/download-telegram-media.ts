@@ -57,11 +57,22 @@ export default defineKindTool({
                 for (const preview of await telegramMediaPreview(source, { offsetSeconds, durationSeconds, videoAtSeconds, transcribe, language })) {
                   if (preview.transcript) { (meta.transcripts ??= [] as unknown[]); (meta.transcripts as unknown[]).push({ ...preview.transcript, offsetSeconds: preview.atSeconds, durationSeconds: preview.durationSeconds }) }
                   if (preview.transcriptionError) meta.transcriptionError = preview.transcriptionError
-                  if (used + preview.file.data.length > budget) { meta.previewOmitted = 'Batch inline budget reached.'; break }
+                  const audioPreview = preview.file.mimeType.startsWith('audio/')
+                  let blocks: Array<ReturnType<typeof telegramAttachmentBlocks>[number]> = telegramAttachmentBlocks(preview.file, `${identity}/preview`, audioPreview)
+                  let cost = telegramAttachmentByteCost(preview.file, audioPreview)
+                  if (audioPreview && used + cost > budget && used + preview.file.data.length <= budget) {
+                    // A downloadable WAV survives clients that omit native audio.
+                    // Under budget pressure keep that one copy plus transcript.
+                    blocks = blocks.filter(block => block.type !== 'audio')
+                    cost = preview.file.data.length
+                    meta.nativeAudioOmitted = 'Inline budget: downloadable audio and available transcript retained.'
+                  }
+                  if (used + cost > budget) { meta.previewOmitted = 'Batch inline budget reached; omitted coverage was not delivered.'; continue }
                   const coverage = { kind: preview.kind, atSeconds: preview.atSeconds, page: preview.page, durationSeconds: preview.durationSeconds,
-                    sourceDurationSeconds: preview.sourceDurationSeconds, audioPresent: preview.audioPresent }
+                    sourceDurationSeconds: preview.sourceDurationSeconds, audioPresent: preview.audioPresent,
+                    ...(audioPreview && { downloadableAudio: true, sha256: telegramAttachmentHash(preview.file) }) }
                   content.push({ type: 'text', text: JSON.stringify({ chatId, messageId: id, preview: coverage, sampled: preview.kind !== 'audio' }) })
-                  content.push(...telegramAttachmentBlocks(preview.file, `${identity}/preview`, false)); used += preview.file.data.length
+                  content.push(...blocks); used += cost
                   ;(meta.previews as unknown[]).push(coverage)
                 }
               }
