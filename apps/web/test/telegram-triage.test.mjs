@@ -149,6 +149,8 @@ test('reviewed holds require exact fetched proof, unchanged nonforum metadata, c
   const sql = Object.assign(async parts => parts.raw ? [{chat_id:'1'}] : parts,{begin:async f=>f(sql)})
   const api = load({appDb:async()=>sql,telegramTriageHoldMetadata:async(_,ids)=>{metadataIds=ids;return meta}})
   assert.equal((await api.validatedTelegramReviewedHolds(auth,[h],now)).length,1)
+  meta[0].topMessageId='10'
+  assert.equal((await api.validatedTelegramReviewedHolds(auth,[h],now)).length,1)
   meta[0].topMessageId=11
   assert.equal((await api.validatedTelegramReviewedHolds(auth,[h],now)).length,0)
   meta[0].topMessageId=10;meta[0].changedAt=new Date(now)

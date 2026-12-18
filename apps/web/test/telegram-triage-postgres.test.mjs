@@ -5,12 +5,13 @@ import vm from 'node:vm'
 import ts from 'typescript'
 import postgres from 'postgres'
 import * as crypto from 'node:crypto'
+import * as receipts from '../server/utils/telegram-read-receipt.ts'
 
 function load(file, globals = {}) {
   const source = readFileSync(new URL(file, import.meta.url), 'utf8')
   const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
   const exports = {}
-  vm.runInNewContext(code, { exports, console, require: n => n === 'node:crypto' ? crypto : {}, ...globals })
+  vm.runInNewContext(code, { exports, console, Buffer, require: n => n === 'node:crypto' ? crypto : n === './telegram-read-receipt' ? receipts : {}, ...globals })
   return exports
 }
 
@@ -29,7 +30,7 @@ test('real PostgreSQL migration, status retry, stale-result races and topic isol
       await sql.unsafe(migration.sql)
     }
     await sql`INSERT INTO app.mcp_tokens(id) VALUES('token')`
-    const auth = { kind: 'telegram', tokenId: 'token', telegram: { accountUserId: 'account' }, scope: { chatJids: ['1','2'] } }
+    const auth = { kind: 'telegram', tokenId: 'token', telegram: { accountUserId: 'account', apiKey: 'key' }, scope: { chatJids: ['1','2'] } }
     let rpcCalls=0
     const api = load('../server/utils/telegram-triage.ts', { appDb: async () => sql, useTelegramBridge:()=>({readStates:async ids=>{rpcCalls++; return ids.map(chatId=>({chatId,unreadCount:0,markedUnread:false,asOf:new Date().toISOString()}))}}) })
     const base = Date.now() - 10000
@@ -73,6 +74,13 @@ test('real PostgreSQL migration, status retry, stale-result races and topic isol
     assert.equal(repaired.attempted,1);assert.equal(repaired.repaired,1);assert.equal(rpcCalls,1)
     const paced = await api.retryTelegramTriageStatuses(auth,100)
     assert.equal(paced.attempted,0);assert.equal(rpcCalls,1)
+    // PostgreSQL bigint fields arrive as strings with this driver's defaults.
+    const snapshotAt = new Date().toISOString()
+    const realMetadata = await sql`SELECT '1' AS "chatId", false AS forum, 10::bigint AS "topMessageId", now()-interval '1 minute' AS "changedAt"`
+    assert.equal(typeof realMetadata[0].topMessageId,'string')
+    const holdApi = load('../server/utils/telegram-triage.ts',{appDb:async()=>sql,telegramTriageHoldMetadata:async()=>realMetadata})
+    const proof = receipts.issueTelegramReadReceipt('key:account','token','1',10,Date.now(),undefined,snapshotAt)
+    assert.equal((await holdApi.validatedTelegramReviewedHolds(auth,[{chatId:'1',throughId:10,readReceipt:proof}])).length,1)
   }
   finally { await sql.end() }
 })

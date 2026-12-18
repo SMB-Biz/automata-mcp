@@ -1111,7 +1111,7 @@ export async function telegramTriageHoldMetadata(instance: AppInstance, ids: str
   if (!ids.length) return []
   const { query } = await telegramDbFor(instance)
   return await guarded('read scoped triage hold metadata', () => query(sql => sql<Array<{
-    chatId: string, forum: boolean, topMessageId: number, changedAt: Date,
+    chatId: string, forum: boolean, topMessageId: number | string | null, changedAt: Date,
   }>>`SELECT chat_id::text AS "chatId", is_forum AS forum, top_message_id AS "topMessageId", updated_at AS "changedAt"
     FROM telegram.chats WHERE session_id = ${sessionIdOf(instance)} AND chat_id = ANY(${ids}::bigint[])`))
 }

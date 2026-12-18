@@ -318,8 +318,8 @@ export async function validatedTelegramReviewedHolds(auth: McpAuth, requested: T
     const row = byId.get(h.chatId)
     const fields = JSON.parse(Buffer.from(h.readReceipt.split('.')[0]!, 'base64url').toString())
     const asOf = typeof fields[5] === 'string' ? Date.parse(fields[5]) : NaN
-    if (!row || row.forum !== false || !Number.isInteger(row.topMessageId) || !verified.has(h.chatId) || !Number.isFinite(asOf) || !row.changedAt
-      || new Date(row.changedAt).getTime() > asOf || row.topMessageId > h.throughId) return []
+    if (!row || row.forum !== false || row.topMessageId === null || !Number.isSafeInteger(Number(row.topMessageId)) || !verified.has(h.chatId) || !Number.isFinite(asOf) || !row.changedAt
+      || new Date(row.changedAt).getTime() > asOf || Number(row.topMessageId) > h.throughId) return []
     return [{ chatId: h.chatId, throughId: h.throughId, expiresAt: new Date(Math.min(fields[3], h.dueAt ? Date.parse(h.dueAt) : fields[3])).toISOString() }]
   })
 }
