@@ -11,7 +11,41 @@ const revision = ref(0)
 const profile = ref<TelegramChatContext>(telegramChatContextSchema.parse({}))
 const loaded = ref(false)
 const leaveWarning = ref('')
+const classifying = ref(false)
+const classifyOffset = ref(0)
+const classifyTotal = ref(0)
+const classifySaved = ref(0)
+const classifyConfirmed = ref(0)
+const classifyUnresolved = ref(0)
+const classifyPreserved = ref(0)
+const rulePhrase = ref('')
+const ruleBusiness = ref('')
+const ruleRelationship = ref<TelegramChatContext['relationship']>('x-business')
+const questions = ref<Array<{ chatId: string, title: string, business: string, relationship: string }>>([])
 const { busy, run } = useApiAction()
+async function classifyNames() {
+  classifying.value = true
+  try {
+    await run(async () => {
+      let more = true
+      while (more && classifying.value) {
+        const result = await $fetch<{ nextOffset: number, total: number, hasMore: boolean, saved: number, confirmed: number, preserved: number, unresolved: number, questions: typeof questions.value }>(`/api/instances/${props.instanceId}/chat-context/classify`, {
+          method: 'POST', body: { offset: classifyOffset.value, rules: rulePhrase.value.trim() && ruleBusiness.value.trim()
+            ? [{ phrase: rulePhrase.value, business: ruleBusiness.value, relationship: ruleRelationship.value }] : [] },
+        })
+        classifyOffset.value = result.nextOffset
+        classifyTotal.value = result.total
+        classifySaved.value += result.saved
+        classifyConfirmed.value += result.confirmed
+        classifyPreserved.value += result.preserved
+        classifyUnresolved.value += result.unresolved
+        questions.value = [...questions.value, ...result.questions].slice(0, 10)
+        more = result.hasMore
+      }
+    }, { failure: 'Could not finish name classification. Resume to continue; saved profiles are preserved.', success: 'Name classification saved. Tentative labels still need your review.' })
+  }
+  finally { classifying.value = false }
+}
 async function search() {
   await run(async () => {
     const result = await $fetch<{ chats: Array<{ jid: string, name: string }>, hasMore: boolean }>(`/api/instances/${props.instanceId}/chats`, { query: { q: query.value, limit: 30, page: 1 } })
@@ -43,6 +77,21 @@ async function save() {
   <section class="space-y-4 rounded-lg border p-4">
     <h2 class="font-heading text-lg font-semibold">Chat context for Ani</h2>
     <p class="text-sm text-muted-foreground">Save who this chat is with, your role and what deserves attention. Educated guesses stay tentative until confirmed. These notes never grant consent, sending or read permissions.</p>
+    <div class="space-y-3 rounded border p-3">
+      <h3 class="font-medium">Label approved chats by name</h3>
+      <p class="text-sm text-muted-foreground">Save tentative business and relationship hints for all approved chats. Existing profiles and Eve exclusions are preserved. This does not read message history or mark messages read. Unknown people stay unknown until you confirm.</p>
+      <div class="grid gap-3 sm:grid-cols-3">
+        <label>Name contains (optional owner rule)<Input v-model="rulePhrase" aria-label="Owner rule name contains" :disabled="busy" maxlength="80" /></label>
+        <label>Confirmed business<Input v-model="ruleBusiness" aria-label="Owner rule business" :disabled="busy" maxlength="120" /></label>
+        <label>Confirmed relationship<select v-model="ruleRelationship" aria-label="Owner rule relationship" :disabled="busy" class="block w-full rounded border p-2"><option v-for="value in ['unknown', 'partner', 'team', 'client', 'vendor', 'personal', 'bot', 'x-business']" :key="value">{{ value }}</option></select></label>
+      </div>
+      <p class="text-sm">A filled name rule confirms only that business and relationship. “x-business” means former business; it never authorizes leaving, ignoring obligations or clearing messages.</p>
+      <Button :disabled="busy || Boolean(rulePhrase.trim()) !== Boolean(ruleBusiness.trim())" @click="classifyNames">{{ classifyOffset ? 'Resume approved-chat labels' : 'Save approved-chat name labels' }}</Button>
+      <Button v-if="classifying" variant="outline" @click="classifying = false">Pause after this batch</Button>
+      <p v-if="classifyTotal" role="status">Checked {{ classifyOffset }} / {{ classifyTotal }} approved IDs. Saved {{ classifySaved }}: {{ classifyConfirmed }} owner-rule labels, {{ classifyUnresolved }} tentative/unknown; {{ classifyPreserved }} existing profiles preserved.</p>
+      <p v-if="questions.length" class="text-sm">First names needing your review (select one to confirm or correct):</p>
+      <div class="flex flex-wrap gap-2"><Button v-for="item in questions" :key="item.chatId" variant="outline" :disabled="busy" @click="load(item.chatId)">{{ item.title }} · {{ item.business || 'business unknown' }} · {{ item.relationship }}</Button></div>
+    </div>
     <form class="flex gap-2" @submit.prevent="search">
       <Input v-model="query" aria-label="Find a chat for context" placeholder="Find a person or business" maxlength="120" />
       <Button type="submit" :disabled="busy">Find chats</Button>
@@ -55,7 +104,7 @@ async function save() {
       <h3 class="font-medium">{{ title }} · {{ selected }}</h3>
       <div class="grid gap-3 sm:grid-cols-2">
         <label class="space-y-1">Business<Input v-model="profile.business" maxlength="120" /></label>
-        <label class="space-y-1">Relationship<select aria-label="Relationship" v-model="profile.relationship" class="block w-full rounded border p-2"><option v-for="value in ['unknown', 'partner', 'team', 'client', 'vendor', 'personal', 'bot']" :key="value">{{ value }}</option></select></label>
+        <label class="space-y-1">Relationship<select aria-label="Relationship" v-model="profile.relationship" class="block w-full rounded border p-2"><option v-for="value in ['unknown', 'partner', 'team', 'client', 'vendor', 'personal', 'bot', 'x-business']" :key="value">{{ value }}</option></select></label>
         <label class="space-y-1">Your role<Input v-model="profile.userRole" maxlength="160" /></label>
         <label class="space-y-1">Their role<Input v-model="profile.contactRole" maxlength="160" /></label>
         <label class="space-y-1">Priority<select aria-label="Priority" v-model="profile.priority" class="block w-full rounded border p-2"><option v-for="value in ['normal', 'important', 'critical']" :key="value">{{ value }}</option></select></label>
