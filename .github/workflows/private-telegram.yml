@@ -25,6 +25,7 @@ jobs:
           node-version: '22.23.2'
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - run: pnpm typecheck && pnpm bridge:typecheck && pnpm cloud:typecheck
       - run: node --test apps/web/test/*.test.mjs apps/telegram-bridge/test/*.test.mjs
       - run: pnpm listings:check

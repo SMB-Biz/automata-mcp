@@ -113,7 +113,7 @@ test('forum receipts cannot authorize a different topic or chat-wide action', as
   await assert.rejects(w.call({ chatId: '42', messageId: 12, topicId: 6, readReceipt: page.readReceipt }), /valid receipt/)
   await assert.rejects(w.call({ chatId: '42', messageId: 12, readReceipt: page.readReceipt }), /valid receipt/)
   await w.call({ chatId: '42', messageId: 12, topicId: 5, readReceipt: page.readReceipt })
-  assert.deepEqual(written, ['42', 12, 5])
+  assert.deepEqual(written, ['42', 12, 5, false])
 })
 
 
@@ -145,7 +145,7 @@ test('per-message receipts permit a checked safe prefix without authorizing a la
   const w = harness('mark-telegram-read', { markRead: async (...args) => { written.push(args); return { verified: true, verifiedThroughId: args[1] } } })
   const safeReceipt = page.messages[1].readReceipt
   await w.call({ chatId: '42', topicId: 5, messageId: 12, readReceipt: safeReceipt })
-  assert.deepEqual(written, [['42', 12, 5]])
+  assert.deepEqual(written, [['42', 12, 5, false]])
   await assert.rejects(w.call({ chatId: '42', topicId: 5, messageId: 13, readReceipt: safeReceipt }), /valid receipt/)
   await assert.rejects(w.call({ chatId: '42', topicId: 6, messageId: 12, readReceipt: safeReceipt }), /valid receipt/)
   assert.equal(page.readReceipt, page.messages[2].readReceipt)
@@ -155,6 +155,30 @@ test('empty unread pages never create a safe-prefix receipt', async () => {
   const page = await h.call({ chatId: '42' })
   assert.equal(page.readReceipt, undefined)
   assert.equal(page.messages.length, 0)
+})
+
+test('outgoing and service receipts paginate but cannot trigger a Telegram read mutation', async () => {
+  const h = harness('read-unread-telegram-messages', { unreadMessages: async () => ({ messages: [{ messageId: 11, fromMe: false }, { messageId: 12, fromMe: true }, { messageId: 13, service: true }] }) })
+  const page = await h.call({ chatId: '42' })
+  let calls = 0
+  const write = harness('mark-telegram-read', { markRead: async () => { calls++; return { verified: true, verifiedThroughId: 11 } } })
+  for (const m of page.messages.slice(1)) await assert.rejects(write.call({ chatId: '42', messageId: m.messageId, readReceipt: m.readReceipt }), /valid receipt/)
+  await write.call({ chatId: '42', messageId: 11, readReceipt: page.messages[0].readReceipt })
+  assert.equal(calls, 1)
+  await h.call({ chatId: '42', afterId: 13, readReceipt: page.readReceipt })
+})
+
+test('forum dialog-gap receipts cannot cross topic, ordinary dialog, token or newer boundary scopes', async () => {
+  const h = harness('read-unread-telegram-messages', { unreadMessages: async () => ({ readScope: 'forum-dialog', messages: [{ messageId: 11, topicId: 5 }, { messageId: 12, topicId: 6 }], hasMore: false }) })
+  const page = await h.call({ chatId: '42', forumDialog: true })
+  const calls = []
+  const w = harness('mark-telegram-read', { markRead: async (...args) => { calls.push(args); return { readScope: 'forum-dialog', verified: true, verifiedThroughId: args[1] } } })
+  await assert.rejects(w.call({ chatId: '42', messageId: 11, readReceipt: page.messages[0].readReceipt }), /valid receipt/)
+  await assert.rejects(w.call({ chatId: '42', topicId: 5, messageId: 11, readReceipt: page.messages[0].readReceipt }), /valid receipt/)
+  await assert.rejects(w.call({ chatId: '42', forumDialog: true, messageId: 12, readReceipt: page.messages[0].readReceipt }), /valid receipt/)
+  await assert.rejects(h.call({ chatId: '42', forumDialog: true, topicId: 5 }), /separate read scopes/)
+  await w.call({ chatId: '42', forumDialog: true, messageId: 11, readReceipt: page.messages[0].readReceipt })
+  assert.deepEqual(calls, [['42', 11, undefined, true]])
 })
 
 

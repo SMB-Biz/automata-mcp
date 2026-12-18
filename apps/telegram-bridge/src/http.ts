@@ -166,12 +166,14 @@ const sendDocumentBody = z.object({
  * the few media slots of a process every linked account shares.
  */
 const MEDIA_MAX_BYTES = 50 * 1024 * 1024
+const ANALYSIS_MEDIA_MAX_BYTES = 256 * 1024 * 1024
 
 const mediaQuery = z.object({
   chatId: chatIdSchema,
   messageId: z.coerce.number().int().positive().max(2 ** 31 - 1),
-  maxBytes: z.coerce.number().int().positive().max(MEDIA_MAX_BYTES).default(MEDIA_MAX_BYTES),
-})
+  maxBytes: z.coerce.number().int().positive().max(ANALYSIS_MEDIA_MAX_BYTES).default(MEDIA_MAX_BYTES),
+  purpose: z.enum(['download', 'analysis']).default('download'),
+}).refine(v => v.purpose === 'analysis' || v.maxBytes <= MEDIA_MAX_BYTES, 'Ordinary downloads retain the 50 MiB cap.')
 
 export function createBridgeServer(manager: SessionManager, config: BridgeConfig): Server {
   const adminDigest = hashKey(config.adminKey)
@@ -195,15 +197,15 @@ export function createBridgeServer(manager: SessionManager, config: BridgeConfig
       label: 'POST /sessions/:id/unread-messages', method: 'POST', pattern: /^\/sessions\/([^/]+)\/unread-messages$/, access: 'session', needsTelegram: true,
       handle: async ({ id, body }) => {
         const v = parse(z.object({ chatId: chatIdSchema, limit: z.number().int().min(1).max(100),
-          afterId: z.number().int().positive().max(2147483647).optional(), throughId: z.number().int().positive().max(2147483646).optional(), topicId: z.number().int().positive().max(2147483647).optional() }), body)
-        return { status: 200, body: await manager.unreadMessages(id, v.chatId, v.limit, v.afterId, v.throughId, v.topicId) }
+          afterId: z.number().int().positive().max(2147483647).optional(), throughId: z.number().int().positive().max(2147483646).optional(), topicId: z.number().int().positive().max(2147483647).optional(), forumDialog: z.boolean().default(false) }), body)
+        return { status: 200, body: await manager.unreadMessages(id, v.chatId, v.limit, v.afterId, v.throughId, v.topicId, v.forumDialog) }
       },
     },
     {
       label: 'POST /sessions/:id/mark-read', method: 'POST', pattern: /^\/sessions\/([^/]+)\/mark-read$/, access: 'session', needsTelegram: true,
       handle: async ({ id, body }) => {
-        const v = parse(z.object({ chatId: chatIdSchema, maxId: z.number().int().positive().max(2147483647), topicId: z.number().int().positive().max(2147483647).optional() }), body)
-        return { status: 200, body: await manager.changeReadState(id, v.chatId, v.maxId, v.topicId) }
+        const v = parse(z.object({ chatId: chatIdSchema, maxId: z.number().int().positive().max(2147483647), topicId: z.number().int().positive().max(2147483647).optional(), forumDialog: z.boolean().default(false) }), body)
+        return { status: 200, body: await manager.changeReadState(id, v.chatId, v.maxId, v.topicId, v.forumDialog) }
       },
     },
     {

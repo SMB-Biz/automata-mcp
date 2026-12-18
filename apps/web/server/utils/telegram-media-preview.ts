@@ -4,41 +4,57 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import type { MediaFile } from './media'
+import type { TelegramAnalysisSource } from './telegram-media-spool'
 
 const run = promisify(execFile)
 export interface MediaPreviewOptions { offsetSeconds: number, durationSeconds: number, videoAtSeconds?: number[], transcribe?: boolean, language?: string }
 export type MediaPreview = { file: MediaFile, atSeconds?: number, page?: number, durationSeconds?: number,
-  transcript?: { text: string, engine: string, language: string, warning: string }, transcriptionError?: string }
+  transcript?: { text: string, engine: string, language: string, warning: string }, transcriptionError?: string, kind?: 'video-frame' | 'audio' | 'pdf-page', sourceDurationSeconds?: number, audioPresent?: boolean }
 
 /** Bounded local derivatives only. Originals are never modified or executed.
  * No network protocols, shell, sender-supplied paths, or external AI services. */
-export async function telegramMediaPreview(file: MediaFile, options: MediaPreviewOptions): Promise<MediaPreview[]> {
+export async function telegramMediaPreview(file: MediaFile | TelegramAnalysisSource, options: MediaPreviewOptions): Promise<MediaPreview[]> {
   const dir = await mkdtemp(join(tmpdir(), 'telegram-media-'))
   const input = join(dir, 'source')
   const previews: MediaPreview[] = []
+  const requestSignal = requestAbortSignal()
+  const signal = AbortSignal.any([AbortSignal.timeout(90_000), ...(requestSignal ? [requestSignal] : [])])
+  const allowedFormats = 'mov,matroska,webm,avi,ogg,mp3,wav,flac,aac,amr,mpegts,mpegvideo'
   const command = async (name: string, args: string[], timeout = 20_000) => run(name, args, {
-    timeout, maxBuffer: 256 * 1024, signal: requestAbortSignal(),
+    timeout, maxBuffer: 256 * 1024, signal,
   })
   try {
-    await writeFile(input, file.data, { mode: 0o600 })
+    const source = 'path' in file ? file.path : input
+    if ('data' in file) await writeFile(input, file.data, { mode: 0o600 })
+    let duration = NaN
+    let audioPresent = file.mimeType.startsWith('audio/')
+    if (/^(video|audio)\//.test(file.mimeType)) {
+      const probe = await command('ffprobe', ['-v', 'error', '-protocol_whitelist', 'file,pipe', '-format_whitelist', allowedFormats, '-show_entries', 'format=duration:stream=codec_type', '-of', 'json', source])
+      const info = JSON.parse(probe.stdout)
+      duration = Number(info.format?.duration)
+      audioPresent = info.streams?.some((s: { codec_type?: string }) => s.codec_type === 'audio') ?? false
+    }
     if (file.mimeType.startsWith('video/')) {
-      const probe = await command('ffprobe', ['-v', 'error', '-protocol_whitelist', 'file,pipe', '-show_entries', 'format=duration', '-of', 'json', input])
-      const duration = Number(JSON.parse(probe.stdout).format?.duration)
-      const times = options.videoAtSeconds ?? (Number.isFinite(duration) && duration > 0
-        ? [0, duration / 3, duration * 2 / 3, Math.max(0, duration - 0.25)] : [0])
+      const start = options.offsetSeconds
+      const end = Number.isFinite(duration) ? Math.min(duration, start + options.durationSeconds) : start + options.durationSeconds
+      if (end <= start) throw new Error('Requested segment is outside the original.')
+      const times = options.videoAtSeconds ?? [start, start + (end-start)/3, start + (end-start)*2/3, Math.max(start, end - 0.25)]
       for (const [index, atSeconds] of times.entries()) {
         const output = join(dir, `${index}.jpg`)
-        await command('ffmpeg', ['-v', 'error', '-nostdin', '-threads', '1', '-protocol_whitelist', 'file,pipe', '-ss', String(atSeconds), '-i', input,
+        await command('ffmpeg', ['-v', 'error', '-nostdin', '-threads', '1', '-protocol_whitelist', 'file,pipe', '-format_whitelist', allowedFormats, '-ss', String(atSeconds), '-i', source,
           '-frames:v', '1', '-vf', 'scale=1280:1280:force_original_aspect_ratio=decrease', '-threads', '1', '-q:v', '3', '-y', output])
-        previews.push({ atSeconds, ...(Number.isFinite(duration) && { durationSeconds: duration }),
+        previews.push({ kind: 'video-frame', atSeconds, audioPresent, ...(Number.isFinite(duration) && { sourceDurationSeconds: duration }),
           file: { data: await readFile(output), mimeType: 'image/jpeg', fileName: `frame-${atSeconds.toFixed(2)}s.jpg` } })
       }
     }
-    else if (file.mimeType.startsWith('audio/')) {
+    if (audioPresent && /^(video|audio)\//.test(file.mimeType)) {
+      try {
       const output = join(dir, 'audio.wav')
-      await command('ffmpeg', ['-v', 'error', '-nostdin', '-threads', '1', '-protocol_whitelist', 'file,pipe', '-ss', String(options.offsetSeconds), '-i', input,
+      await command('ffmpeg', ['-v', 'error', '-nostdin', '-threads', '1', '-protocol_whitelist', 'file,pipe', '-format_whitelist', allowedFormats, '-ss', String(options.offsetSeconds), '-i', source,
         '-t', String(options.durationSeconds), '-vn', '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', '-threads', '1', '-y', output])
-      const preview: MediaPreview = { atSeconds: options.offsetSeconds, durationSeconds: options.durationSeconds,
+      const preview: MediaPreview = { kind: 'audio', audioPresent: true, atSeconds: options.offsetSeconds,
+        durationSeconds: Number.isFinite(duration) ? Math.min(options.durationSeconds, Math.max(0, duration - options.offsetSeconds)) : options.durationSeconds,
+        ...(Number.isFinite(duration) && { sourceDurationSeconds: duration }),
         file: { data: await readFile(output), mimeType: 'audio/wav', fileName: 'audio-preview.wav' } }
       if (options.transcribe !== false) {
         try {
@@ -49,15 +65,21 @@ export async function telegramMediaPreview(file: MediaFile, options: MediaPrevie
         catch { preview.transcriptionError = 'Local transcription failed or timed out. Original audio remains downloadable; no transcript was inferred.' }
       }
       previews.push(preview)
-    }
-    else if (file.mimeType === 'application/pdf') {
-      await command('pdftoppm', ['-f', '1', '-l', '3', '-scale-to', '1280', '-jpeg', input, join(dir, 'page')])
-      for (const name of (await readdir(dir)).filter(n => /^page-\d+\.jpg$/.test(n)).sort()) {
-        previews.push({ page: Number(name.match(/\d+/)![0]), file: { data: await readFile(join(dir, name)), mimeType: 'image/jpeg', fileName: name } })
+      } catch (error) {
+        if (!previews.length) throw error
+        previews[0]!.transcriptionError = 'Audio extraction failed or timed out; returned frames are sampled visual evidence only.'
       }
     }
-    if (previews.reduce((n, p) => n + p.file.data.length, 0) > 5 * 1024 * 1024) throw new Error('Preview exceeds the response budget.')
-    return previews
+    else if (file.mimeType === 'application/pdf') {
+      await command('pdftoppm', ['-f', '1', '-l', '3', '-scale-to', '1280', '-jpeg', source, join(dir, 'page')])
+      for (const name of (await readdir(dir)).filter(n => /^page-\d+\.jpg$/.test(n)).sort()) {
+        previews.push({ kind: 'pdf-page', page: Number(name.match(/\d+/)![0]), file: { data: await readFile(join(dir, name)), mimeType: 'image/jpeg', fileName: name } })
+      }
+    }
+    if (previews.reduce((n, p) => n + p.file.data.length, 0) > 20 * 1024 * 1024) throw new Error('Preview exceeds the response budget.')
+    // Preserve audio/transcript first; the tool applies the shared inline cap
+    // and explicitly reports omitted visual points instead of losing all results.
+    return previews.sort((a, b) => Number(b.kind === 'audio') - Number(a.kind === 'audio'))
   }
   finally { await rm(dir, { recursive: true, force: true }) }
 }

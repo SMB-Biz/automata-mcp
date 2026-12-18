@@ -69,6 +69,24 @@ test('continuation honors both pinned upper bound and advancing read state', asy
   assert.equal(options.minId, 12)
   assert.equal(options.maxId, 15)
 })
+
+test('explicit forum dialog scope retrieves the unexplained aggregate gap across topics without marking', async () => {
+  const forumPeer = new Api.InputPeerChannel({ channelId: 1n, accessHash: 2n })
+  const d = new Api.Dialog({ peer: new Api.PeerChannel({ channelId: 1n }), topMessage: 15, readInboxMaxId: 10, readOutboxMaxId: 10, unreadCount: 2, notifySettings: new Api.PeerNotifySettings({}), pts: 1 })
+  const channel = new Api.Channel({ id: 1n, title: 'test', photo: new Api.ChatPhotoEmpty(), date: 1, forum: true })
+  const messages = [11,12,13,16].map(id => new Api.Message({ id, peerId: d.peer, date: 100, message: `item${id}`, replyTo: new Api.MessageReplyHeader({ replyToMsgId: id % 2 ? 5 : 6, forumTopic: true }) }))
+  const rpc = []
+  let opts
+  const c = { invoke: async r => { rpc.push(r); return { dialogs: [d], chats: [channel] } }, getMessages: async (_, options) => { opts=options; return messages } }
+  const page = await unreadPage(c, forumPeer, '-1000000000001', 2, undefined, undefined, undefined, true)
+  assert.equal(page.readScope, 'forum-dialog')
+  assert.deepEqual(page.messages.map(m=>m.messageId), [11,12])
+  assert.deepEqual(page.messages.map(m=>m.topicId), [5,6])
+  assert.equal(page.hasMore,true); assert.equal(opts.minId,10); assert.equal(opts.maxId,16)
+  assert.equal(opts.replyTo,undefined)
+  assert(rpc.every(r=>r instanceof Api.messages.GetPeerDialogs))
+  await assert.rejects(unreadPage(c, forumPeer, '-1000000000001',2,undefined,undefined,5,true), /forumDialog/)
+})
 test('failed live requests do not return false zero counts', async () => {
   await assert.rejects(readState(client(async () => { throw Error('offline') }), peer, '42'), /offline/)
 })
@@ -266,7 +284,7 @@ test('forum fetch honors the global read cursor as well as the older topic curso
   await unreadPage(c, forumPeer, forumId, 10, undefined, undefined, 5)
   assert.equal(opts.minId, 14)
 })
-test('aggregate forum badge reconciles only when every topic is already read', async t => {
+test('topic receipt never authorizes an aggregate write even when all topic counters are zero', async t => {
   t.mock.method(SyncStore.prototype, 'chat', async () => ({ access_hash: '2' }))
   t.mock.method(SyncStore.prototype, 'updateReadSnapshot', async () => {})
   for (const otherUnread of [0, 2]) {
@@ -284,9 +302,9 @@ test('aggregate forum badge reconciles only when every topic is already read', a
       return { dialogs: [d], chats: [new Api.Channel({ id: 7n, forum: true })] }
     })
     const state = await manager.changeReadState('s', forumId, 12, 5)
-    assert.equal(calls.some(r => r instanceof Api.channels.ReadHistory), otherUnread === 0)
-    assert.equal(state.chatFullyRead, otherUnread === 0)
-    assert.equal(global, otherUnread === 0 ? 12 : 10)
+    assert.equal(calls.some(r => r instanceof Api.channels.ReadHistory), false)
+    assert.equal(state.chatFullyRead, false)
+    assert.equal(global, 10)
     const topicWrites = calls.filter(r => r instanceof Api.messages.ReadDiscussion).length
     await manager.changeReadState('s', forumId, 12, 5)
     assert.equal(calls.filter(r => r instanceof Api.messages.ReadDiscussion).length, topicWrites)
@@ -323,7 +341,7 @@ test('a caught-up ordinary chat returns an empty unread window without a library
   assert.equal(page.hasMore, false)
 })
 
-test('forum follow-up badge clears only after every topic is read through the processed boundary', async t => {
+test('topic read preserves manual dialog follow-up; only explicit reviewed dialog scope can clear it', async t => {
   t.mock.method(SyncStore.prototype, 'chat', async () => ({ access_hash: '2' }))
   t.mock.method(SyncStore.prototype, 'updateReadSnapshot', async () => {})
   for (const variant of ['caught-up', 'newer-arrival', 'other-topic-unread']) {
@@ -343,9 +361,12 @@ test('forum follow-up badge clears only after every topic is read through the pr
       return { dialogs: [d], chats: [new Api.Channel({ id: 7n, forum: true })] }
     })
     const state = await manager.changeReadState('s', forumId, 12, 5)
-    assert.equal(marked, variant !== 'caught-up', variant)
-    assert.equal(state.markedUnread, marked, variant)
-    assert.equal(state.chatFullyRead, variant === 'caught-up', variant)
+    assert.equal(marked,true,variant)
+    assert.equal(state.markedUnread,true,variant)
+    assert.equal(state.chatFullyRead,false,variant)
+    const dialogState = await manager.changeReadState('s',forumId,12,undefined,true)
+    assert.equal(marked,variant!=='caught-up',variant)
+    assert.equal(dialogState.chatFullyRead,variant==='caught-up',variant)
     assert.equal(state.verifiedThroughId, 12)
   }
 })
@@ -366,9 +387,13 @@ test('forum aggregate read advances through checked prefix while a newer arrival
       return { dialogs: [d], chats: [new Api.Channel({ id: 7n, forum: true })] }
     })
     const state = await manager.changeReadState('s', forumId, 12, 5)
-    assert.equal(global, otherUnread ? 10 : 12)
+    assert.equal(global,10)
+    const reconciled = await manager.changeReadState('s',forumId,12,undefined,true)
+    assert.equal(global,12)
+    assert.equal(reconciled.readScope,'forum-dialog')
+    assert.equal(reconciled.chatUnreadCount,otherUnread?2:1)
     assert.equal(state.unreadCount, 1)
-    assert.equal(state.chatUnreadCount, otherUnread ? 4 : 1)
+    assert.equal(state.chatUnreadCount, otherUnread ? 4 : 3)
     assert.equal(state.chatFullyRead, false)
     assert.equal(state.verifiedThroughId, 12)
   }

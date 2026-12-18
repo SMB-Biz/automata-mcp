@@ -58,13 +58,14 @@ export async function openTelegramMedia(
   messageId: number,
   maxBytes: number,
   signal?: AbortSignal,
+  purpose: 'download' | 'analysis' = 'download',
 ): Promise<{ meta: MediaMeta, body: ReadableStream<Uint8Array>, cap: number }> {
-  const cap = Math.min(maxBytes, BRIDGE_MEDIA_MAX_BYTES)
+  const cap = Math.min(maxBytes, purpose === 'analysis' ? 256 * 1024 * 1024 : BRIDGE_MEDIA_MAX_BYTES)
   const archived = await openTelegramArchivedMedia(auth, chatId, messageId, cap)
   if (archived) return archived
   let opened: { headers: Headers, body: ReadableStream<Uint8Array> }
   try {
-    opened = await createTelegramBridge(auth.telegram).media(chatId, messageId, cap, signal)
+    opened = await createTelegramBridge(auth.telegram).media(chatId, messageId, cap, signal, purpose)
   }
   catch (error) {
     const status = httpStatusOf(error)

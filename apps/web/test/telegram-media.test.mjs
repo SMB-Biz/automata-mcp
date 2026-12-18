@@ -14,7 +14,10 @@ function harness({ deny = false, fail = 0, budget = 100, preview = false, voice 
   const exports = {}
   const previewModule = { telegramMediaPreview: async () => [{ atSeconds: 2, file: { ...file, mimeType: voice ? 'audio/wav' : 'image/jpeg' }, ...(voice && { transcript: { text: 'actual speech transcript', engine: 'local test', language: 'en', warning: 'machine-generated' } }) }] }
   vm.runInNewContext(js, { exports, z, Set, JSON,
-    require: name => name === 'zod' ? { z } : name.endsWith('telegram-media-preview') ? previewModule : { telegramAttachmentBlocks, telegramAttachmentHash, telegramAttachmentByteCost },
+    require: name => name === 'zod' ? { z } : name.endsWith('telegram-media-preview') ? previewModule : name.endsWith('telegram-media-spool') ? {
+      withTelegramAnalysisSource: async (_, chat, id, work) => { calls.push(['download',chat,id]); if(id===fail) throw Object.assign(Error('private internal URL'),{statusCode:404}); return work({...file,path:'/private-test-source',size:file.data.length,sha256:telegramAttachmentHash(file)}, {mimeType:file.mimeType,fileName:file.fileName,size:file.data.length}) },
+      telegramAnalysisOriginal: async()=>file,
+    } : { telegramAttachmentBlocks, telegramAttachmentHash, telegramAttachmentByteCost },
     defineKindTool: d => d,
     useMcpAuth: () => ({ kind: 'telegram', scope: {}, instance: { id: 'instance' }, tokenId: 'token' }),
     assertChatAllowed: () => { if (deny) throw Object.assign(Error('denied'), { statusCode: 403 }) },
@@ -62,6 +65,13 @@ test('video frames are actual native images with explicit sampled coverage', asy
   assert.equal(r.content.filter(c => c.type === 'image').length, 1)
   assert.equal(r.content.filter(c => c.type === 'resource').length, 1)
   assert.equal(metadata(r).attachments[0].previews[0].atSeconds, 2)
+})
+test('analysis-only previews omit originals without spending the inline budget on their bytes', async () => {
+  const r = await harness({ preview: true, budget: 15 }).run({ chatId: '42', messageId: 1, includeOriginal: false })
+  assert.equal(metadata(r).attachments[0].originalIncluded, false)
+  assert.equal(r.content.filter(c => c.type === 'resource').length, 0)
+  assert.equal(r.content.filter(c => c.type === 'image').length, 1)
+  assert(metadata(r).inlineBytes <= 15)
 })
 test('audio is native audio; documents retain exact original bytes and unique identity', () => {
   const file = { data: Buffer.from('original'), mimeType: 'audio/wav' }

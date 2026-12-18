@@ -301,8 +301,8 @@ export function createTelegramBridge(creds: TelegramCredentials) {
     send: (chatId: string, text: string, requestId: string, replyTo?: number) => client<BridgeSent>(`${session}/send`, { method: 'POST', body: { chatId, text, requestId, replyTo } }),
     readStates: (chatIds: string[]) => client<Array<{ chatId: string, unreadCount?: number, markedUnread?: boolean, asOf?: string, topMessageId?: number, error?: string, errorCode?: string, retryAfterSeconds?: number }>>(`${session}/read-states`, { method: 'POST', body: { chatIds } }),
     readState: (chatId: string, topicId?: number, topicOffset?: { date: number, id: number, topic: number }) => client<TelegramReadState>(`${session}/read-state`, { method: 'POST', body: { chatId, topicId, topicOffset } }),
-    unreadMessages: (chatId: string, limit: number, afterId?: number, throughId?: number, topicId?: number) => client<TelegramUnreadPage>(`${session}/unread-messages`, { method: 'POST', body: { chatId, limit, afterId, throughId, topicId } }),
-    markRead: (chatId: string, maxId: number, topicId?: number) => client<TelegramReadState>(`${session}/mark-read`, { method: 'POST', body: { chatId, maxId, topicId } }),
+    unreadMessages: (chatId: string, limit: number, afterId?: number, throughId?: number, topicId?: number, forumDialog = false) => client<TelegramUnreadPage>(`${session}/unread-messages`, { method: 'POST', body: { chatId, limit, afterId, throughId, topicId, forumDialog } }),
+    markRead: (chatId: string, maxId: number, topicId?: number, forumDialog = false) => client<TelegramReadState>(`${session}/mark-read`, { method: 'POST', body: { chatId, maxId, topicId, forumDialog } }),
     markUnread: (chatId: string) => client<TelegramReadState>(`${session}/mark-unread`, { method: 'POST', body: { chatId } }),
     sendPoll: (chatId: string, poll: TelegramPollInput) => client<BridgeSent>(`${session}/send-poll`, {
       method: 'POST',
@@ -325,8 +325,8 @@ export function createTelegramBridge(creds: TelegramCredentials) {
     }),
     // The file as a byte stream, never read here: callers pipe it or read it
     // capped (telegram-media.ts). Metadata comes in the bridge's x-media-* headers.
-    media: (chatId: string, messageId: number, maxBytes: number, signal?: AbortSignal) => openMediaStream(client, `${session}/media`, {
-      query: { chatId, messageId, maxBytes },
+    media: (chatId: string, messageId: number, maxBytes: number, signal?: AbortSignal, purpose: 'download' | 'analysis' = 'download') => openMediaStream(client, `${session}/media`, {
+      query: { chatId, messageId, maxBytes, purpose },
       timeout: BRIDGE_MEDIA_DEADLINE_MS,
       ...(signal && { signal }),
     }),
@@ -653,6 +653,7 @@ export function pairingView(bridge: BridgeSessionState, qr?: BridgeQr['qr']): Te
 }
 
 export interface TelegramReadState {
+  readScope?: 'forum-dialog'
   verified?: boolean
   verifiedThroughId?: number
   chatUnreadCount?: number
@@ -667,9 +668,10 @@ export interface TelegramReadState {
   asOf: string
 }
 export interface TelegramUnreadPage extends TelegramReadState {
+  readScope?: 'forum-dialog'
   throughId: number
   hasMore: boolean
   nextAfterId?: number
-  messages: { messageId: number, fromMe: boolean, text: string, timestamp: string }[]
+  messages: { messageId: number, fromMe: boolean, service?: boolean, hasMedia?: boolean, senderId?: string, topicId?: number, text: string, timestamp: string }[]
   note: string
 }

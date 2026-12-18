@@ -735,13 +735,14 @@ export class SessionManager {
     catch (error) { telegramReadError(error) }
   }
 
-  async changeReadState(id: string, chatId: string, maxId?: number, topicId?: number) {
+  async changeReadState(id: string, chatId: string, maxId?: number, topicId?: number, forumDialog = false) {
     await this.row(id)
     const client = this.connectedClient(this.runtime(id))
     const store = new SyncStore(this.sql, id)
     const { peer } = await peerFor(store, chatId)
     const before = await readState(client, peer, chatId, topicId)
-    if (maxId !== undefined && before.forum && topicId === undefined) {
+    if (forumDialog && (!before.forum || topicId !== undefined || maxId === undefined)) throw new HttpError(400, 'Invalid forum dialog read scope.', 'invalid_read_scope')
+    if (maxId !== undefined && before.forum && topicId === undefined && !forumDialog) {
       throw new HttpError(409, 'Forum reads require a topicId and matching topic receipt.', 'topic_required')
     }
     if (maxId === undefined) await client.invoke(new Api.messages.MarkDialogUnread({ peer, unread: true }))
@@ -760,39 +761,26 @@ export class SessionManager {
     let allTopicsRead: boolean | undefined
     if (topicId !== undefined && maxId !== undefined) {
       allTopicsRead = await allForumTopicsRead(client, peer)
-      // Reconcile only the processed prefix, even if newer unread arrivals
-      // exist. A complete scan must prove no topic has unread <= maxId.
-      const topicsReadThrough = allTopicsRead || await allForumTopicsRead(client, peer, maxId)
-      if (topicsReadThrough && aggregate.readInboxMaxId < maxId) {
-        await markRead(client, peer, maxId)
-        aggregate = await readState(client, peer, chatId)
-        if (aggregate.readInboxMaxId < maxId) throw new HttpError(502, 'Topic read verified, but aggregate boundary is not confirmed.', 'read_unverified')
-      }
-      // Forum topic reads do not clear Telegram's separate manual follow-up
-      // badge. Clear it only when all topics and the bounded dialog are read.
-      if (allTopicsRead && aggregate.markedUnread && aggregate.unreadCount === 0 && aggregate.topMessageId <= maxId) {
-        await client.invoke(new Api.messages.MarkDialogUnread({ peer, unread: false }))
-        aggregate = await readState(client, peer, chatId)
-        if (aggregate.markedUnread) throw new HttpError(502, 'Topic boundary read, but Telegram still has the manual unread badge.', 'read_unverified')
-        state = await readState(client, peer, chatId, topicId)
-      }
+      // A topic receipt proves only that topic was reviewed. Topic counters
+      // cannot authorize an aggregate write or clear its manual follow-up flag.
+      // Unexplained dialog gaps require a separately fetched forumDialog prefix.
     }
     await store.updateReadSnapshot(aggregate)
-    return { ...state, verified: true, ...(maxId !== undefined && { verifiedThroughId: maxId }),
+    return { ...state, ...(forumDialog && { readScope: 'forum-dialog' as const }), verified: true, ...(maxId !== undefined && { verifiedThroughId: maxId }),
       fullyRead: state.unreadCount === 0 && !state.markedUnread,
       chatUnreadCount: aggregate.unreadCount,
       chatFullyRead: aggregate.unreadCount === 0 && !aggregate.markedUnread && (allTopicsRead ?? true),
       note: 'Verified against Telegram. Remaining unread messages or topics were not cleared.' }
   }
 
-  async unreadMessages(id: string, chatId: string, limit: number, afterId?: number, throughId?: number, topicId?: number) {
+  async unreadMessages(id: string, chatId: string, limit: number, afterId?: number, throughId?: number, topicId?: number, forumDialog = false) {
     await this.row(id)
     const client = this.connectedClient(this.runtime(id))
     try {
-      return await boundedTelegramRead(client, `unread:${chatId}:${limit}:${afterId}:${throughId}:${topicId}`, async signal => {
+      return await boundedTelegramRead(client, `unread:${chatId}:${limit}:${afterId}:${throughId}:${topicId}:${forumDialog}`, async signal => {
         const { peer } = await peerFor(new SyncStore(this.sql, id), chatId)
         signal.throwIfAborted()
-        return await unreadPage(client, peer, chatId, limit, afterId, throughId, topicId)
+        return await unreadPage(client, peer, chatId, limit, afterId, throughId, topicId, forumDialog)
       }, async () => { await this.reconnect(id) })
     }
     catch (error) { telegramReadError(error) }
