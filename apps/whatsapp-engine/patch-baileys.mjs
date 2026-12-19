@@ -90,3 +90,8 @@ source = replaceOnce(source, '                            version: String(state.
 source = replaceOnce(source, 'page.hasMorePatches && next.state.version <= state.version', 'page.hasMorePatches && next.state.version <= requestedVersion');
 source = replaceOnce(source, 'getMediaHost(), appStateMacVerification, initialVersion);', "getMediaHost(), name === 'regular_low' ? { patch: true, snapshot: true } : appStateMacVerification, initialVersion);");
 writeFileSync(path, source);
+
+// The server may return a complete patch chain from one instead of a snapshot.
+// Verify it against a fresh in-memory baseline; never delete persisted state first.
+source = replaceOnce(source, 'applyAppStatePage(name, page, state, ids =>', "applyAppStatePage(name, page, name === 'regular_low' && requestedVersion === 0 ? newLTHashState() : state, ids =>");
+writeFileSync(path, source);
