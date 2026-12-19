@@ -164,3 +164,26 @@ test('reviewed holds require exact fetched proof, unchanged nonforum metadata, c
   assert.equal((await api.validatedTelegramReviewedHolds(auth,[{...h,chatId:'Eve'}],now)).length,0)
   assert.equal(metadataIds,undefined)
 })
+
+test('half-hour reviewed holds survive write-proof expiry but can never authorize a read', async () => {
+  const now=Date.now(),asOf=new Date(now-1000).toISOString(),key='key:account'
+  const auth={kind:'telegram',instance:{},tokenId:'token',telegram:{apiKey:'key',accountUserId:'account'},scope:{chatJids:['1']}}
+  const proof=receipts.issueTelegramReviewReceipt(key,'token','1',10,asOf,now)
+  const h={chatId:'1',throughId:10,readReceipt:proof}
+  let meta=[{chatId:'1',forum:false,topMessageId:10,changedAt:new Date(now-2000)}]
+  const sql=Object.assign(async parts=>parts.raw?[{chat_id:'1'}]:parts,{begin:async f=>f(sql)})
+  const api=load({appDb:async()=>sql,telegramTriageHoldMetadata:async()=>meta})
+  const later=now+30*60000
+  assert.equal((await api.validatedTelegramReviewedHolds(auth,[h],later)).length,1)
+  assert.equal(receipts.verifyTelegramReadReceipt(key,'token','1',10,proof,later),false)
+  assert.equal(receipts.verifyTelegramReadReceipt(key,'token','1',10,proof,now,undefined,{requireMarkEligible:true}),false)
+  for(const [token,chat,id] of [['other','1',10],['token','2',10],['token','1',11]]) assert.equal(receipts.verifyTelegramReviewReceipt(key,token,chat,id,proof,later),false)
+  assert.equal((await api.validatedTelegramReviewedHolds(auth,[h],now+61*60000)).length,0)
+  assert.equal((await api.validatedTelegramReviewedHolds(auth,[{...h,dueAt:new Date(now+20*60000).toISOString()}],later)).length,0)
+  meta[0].topMessageId=11
+  assert.equal((await api.validatedTelegramReviewedHolds(auth,[h],later)).length,0)
+  meta[0].topMessageId=10;meta[0].changedAt=new Date(now+1)
+  assert.equal((await api.validatedTelegramReviewedHolds(auth,[h],later)).length,0)
+  meta[0].changedAt=new Date(now-2000);meta[0].forum=true
+  assert.equal((await api.validatedTelegramReviewedHolds(auth,[h],later)).length,0)
+})

@@ -3,7 +3,7 @@ import type { TransactionSql } from 'postgres'
 import type { McpAuth } from './mcp-auth'
 import type { AppInstance } from './app-db'
 import { archiveChatAllowed } from './telegram-archive-policy'
-import { verifyTelegramReadReceipt } from './telegram-read-receipt'
+import { verifyTelegramReadReceipt, verifyTelegramReviewReceipt } from './telegram-read-receipt'
 
 /** Metadata only, including persistent Eve exclusions already recorded by the archive.
  * Re-evaluated at authentication, so all Telegram tools (including search) inherit it. */
@@ -306,7 +306,8 @@ export type TelegramReviewedHold = { chatId: string, throughId: number, readRece
 export async function validatedTelegramReviewedHolds(auth: McpAuth, requested: TelegramReviewedHold[], now = Date.now()) {
   if (auth.kind !== 'telegram' || !requested.length) return []
   const claims = requested.filter(h => auth.scope.chatJids.includes(h.chatId) && (!h.dueAt || Date.parse(h.dueAt) > now)
-    && verifyTelegramReadReceipt(`${auth.telegram.apiKey}:${auth.telegram.accountUserId}`, auth.tokenId, h.chatId, h.throughId, h.readReceipt, now))
+    && (verifyTelegramReadReceipt(`${auth.telegram.apiKey}:${auth.telegram.accountUserId}`, auth.tokenId, h.chatId, h.throughId, h.readReceipt, now)
+      || verifyTelegramReviewReceipt(`${auth.telegram.apiKey}:${auth.telegram.accountUserId}`, auth.tokenId, h.chatId, h.throughId, h.readReceipt, now)))
   if (!claims.length) return []
   const rows = await telegramTriageHoldMetadata(auth.instance, claims.map(h => h.chatId))
   const byId = new Map(rows.map(row => [row.chatId, row]))

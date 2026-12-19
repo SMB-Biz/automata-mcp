@@ -21,3 +21,14 @@ export function verifyTelegramReadReceipt(key: string, tokenId: string, chatId: 
   }
   catch { return false }
 }
+
+/** Queue prioritization only: separate authentication domain, never a read grant. */
+export function issueTelegramReviewReceipt(key: string, tokenId: string, chatId: string, maxId: number, observedAt: string, now = Date.now()): string {
+  const body = Buffer.from(JSON.stringify([tokenId, chatId, maxId, now + 60 * 60_000, null, observedAt, false, false])).toString('base64url')
+  return `${body}.${createHmac('sha256', `review-priority:${key}`).update(body).digest('base64url')}`
+}
+export function verifyTelegramReviewReceipt(key: string, tokenId: string, chatId: string, maxId: number, receipt: string, now = Date.now()): boolean {
+  if (!verifyTelegramReadReceipt(`review-priority:${key}`, tokenId, chatId, maxId, receipt, now)) return false
+  const fields = JSON.parse(Buffer.from(receipt.split('.')[0]!, 'base64url').toString())
+  return fields[4] === null && fields[6] === false && fields[7] === false
+}

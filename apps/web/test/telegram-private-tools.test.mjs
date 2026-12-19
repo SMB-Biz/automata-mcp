@@ -190,3 +190,16 @@ test('a success-looking bridge response without the exact verified boundary is n
     await assert.rejects(w.call({ chatId: '42', messageId: 12, readReceipt: page.readReceipt }), e => e.statusCode === 502)
   }
 })
+
+test('queue review proofs are emitted only for nonforum windows and cannot mark or paginate', async () => {
+  const h=harness('read-unread-telegram-messages',{unreadMessages:async()=>({forum:false,asOf:new Date().toISOString(),messages:[{messageId:12,fromMe:false}],hasMore:false})})
+  const page=await h.call({chatId:'42'}), proof=page.messages[0].reviewReceipt
+  assert.equal(typeof proof,'string')
+  let mutations=0
+  const w=harness('mark-telegram-read',{markRead:async()=>{mutations++;return{verified:true,verifiedThroughId:12}}})
+  await assert.rejects(w.call({chatId:'42',messageId:12,readReceipt:proof}),/valid receipt/)
+  await assert.rejects(h.call({chatId:'42',afterId:12,readReceipt:proof}),/Continuation requires/)
+  assert.equal(mutations,0)
+  const f=harness('read-unread-telegram-messages',{unreadMessages:async()=>({forum:true,readScope:'forum-dialog',asOf:new Date().toISOString(),messages:[{messageId:12,fromMe:false}],hasMore:false})})
+  assert.equal((await f.call({chatId:'42',forumDialog:true})).messages[0].reviewReceipt,undefined)
+})
