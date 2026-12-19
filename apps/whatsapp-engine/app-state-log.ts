@@ -8,7 +8,7 @@ export function helpfulStateLogger(base: any): any {
       const safe = String(err?.message ?? '').split(/[\n{]/)[0]
         .replace(/https?:\/\/\S+/g, '[url]').replace(/[A-Za-z0-9+/_=-]{16,}/g, '[opaque]').replace(/\d{5,}/g, '[id]').slice(0, 200);
       console.warn(JSON.stringify({ event: 'helpful_app_state_sync_failed', collection: details?.name,
-        attempts: details?.attempts, errorClass: err?.name, libraryStatus: err?.output?.statusCode,
+        attempts: details?.attempts, version: Number.isSafeInteger(details?.version) ? details.version : undefined, errorClass: err?.name, libraryStatus: err?.output?.statusCode,
         missingKey: err?.data?.isMissingKey === true, detail: safe }));
       return;
     }

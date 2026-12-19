@@ -159,3 +159,9 @@ export function recoveryControlPayload(category, protocolMessage, original, mirr
   return category === 'peer' && protocolMessage?.peerDataOperationRequestMessage?.peerDataOperationRequestType === 8
     ? original : mirrored;
 }
+
+/** Force a fresh authenticated snapshot on retry; never mutate the stored cursor first. */
+export function recoveryQueryVersion(version, attempts) {
+  if (!Number.isSafeInteger(version) || version < 0) throw Error('invalid_app_state_version');
+  return attempts > 0 ? 0 : version;
+}

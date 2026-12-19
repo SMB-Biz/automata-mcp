@@ -9,7 +9,7 @@ function replaceOnce(source, old, next) {
   return source.replace(old, next);
 }
 let path = join(lib, 'Socket/chats.js'), source = readFileSync(path, 'utf8');
-source = "import { registerReadStateRecovery, requestReadStateRecovery, buildRecoveryState } from '../Utils/helpful-read-state-recovery.mjs';\nimport { LTHashAntiTampering } from 'baileys-core';\n" + source;
+source = "import { registerReadStateRecovery, requestReadStateRecovery, buildRecoveryState, recoveryQueryVersion } from '../Utils/helpful-read-state-recovery.mjs';\nimport { LTHashAntiTampering } from 'baileys-core';\n" + source;
 source = replaceOnce(source, '    const isAppStateConnectionActive = (connection) =>', `    registerReadStateRecovery(authState.creds, {
         ownJids: async () => {
             const pn = jidNormalizedUser(authState.creds.me?.id);
@@ -22,7 +22,10 @@ source = replaceOnce(source, '    const isAppStateConnectionActive = (connection
             return appStatePatchMutex.mutex('regular_low', async () => {
                 if (!isAppStateConnectionActive(connection) || !stillRequested()) return false;
                 const current = await readAppState('regular_low');
-                if (current.version >= recovery.version) return false;
+                if (current.version >= recovery.version) {
+                    console.info(JSON.stringify({ event: 'helpful_read_state_recovery_not_newer', held: current.version, offered: recovery.version }));
+                    return false;
+                }
                 const next = await buildRecoveryState(recovery,
                     ids => authState.keys.get('app-state-sync-key', ids),
                     macs => {
@@ -78,4 +81,12 @@ copyFileSync(join(dirname(fileURLToPath(import.meta.url)), 'snapshot-audit.mjs')
 
 // Only byte representation changes; the original 32-byte key must survive intact.
 source = replaceOnce(source, '        const bytes = storedKeys[id]?.keyData;', '        const bytes = appStateKeyBytes(storedKeys[id]?.keyData);');
+writeFileSync(path, source);
+
+path = join(lib, 'Socket/chats.js'); source = readFileSync(path, 'utf8');
+source = replaceOnce(source, '                    const reply = await appStateQuery({', `                    const requestedVersion = name === 'regular_low' ? recoveryQueryVersion(state.version, attempts) : state.version;
+                    const reply = await appStateQuery({`);
+source = replaceOnce(source, '                            version: String(state.version),', '                            version: String(requestedVersion),');
+source = replaceOnce(source, 'page.hasMorePatches && next.state.version <= state.version', 'page.hasMorePatches && next.state.version <= requestedVersion');
+source = replaceOnce(source, 'getMediaHost(), appStateMacVerification, initialVersion);', "getMediaHost(), name === 'regular_low' ? { patch: true, snapshot: true } : appStateMacVerification, initialVersion);");
 writeFileSync(path, source);

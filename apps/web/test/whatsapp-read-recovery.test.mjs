@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHmac, hkdfSync } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
-import { parseRecovery, buildRecoveryState, registerReadStateRecovery, requestReadStateRecovery, acceptReadStateRecovery, recoveryJid } from '../../whatsapp-engine/read-state-recovery.mjs';
+import { parseRecovery, buildRecoveryState, registerReadStateRecovery, requestReadStateRecovery, acceptReadStateRecovery, recoveryJid, recoveryQueryVersion } from '../../whatsapp-engine/read-state-recovery.mjs';
 const vari=n=>{n=BigInt(n);const b=[];do{b.push(Number(n&127n)|(n>127n?128:0));n>>=7n;}while(n);return Buffer.from(b);};
 const f=(n,b)=>Buffer.concat([vari(n*8+2),vari(b.length),b]),s=(n,v)=>Buffer.concat([vari(n*8),vari(v)]);
 const key=Buffer.alloc(32,7),keyId=Buffer.from([0,0,0,0,1,2]),mac=Buffer.alloc(32,9),hash=Buffer.alloc(128,3),index=Buffer.from('["markChatAsRead","123@lid"]');
@@ -26,3 +26,5 @@ test('a missing credential LID is accepted only through authenticated own-PN map
 
 test('an unavailable own-mapping lookup is bounded and cannot authorize an unknown LID',async()=>{const h=session();delete h.creds.me.lid;let writes=0;registerReadStateRecovery(h.creds,{generateId:()=> 'request-1',identityTimeoutMs:10,ownJids:()=>new Promise(()=>{}),apply:async()=>{writes++;return true;}});await requestReadStateRecovery(h.creds,async()=> 'request-1');h.message.key.participant='222:0@lid';assert.equal(await acceptReadStateRecovery(h.creds,h.message,h.response),false);assert.equal(writes,0);});
 test('an empty participant from the pinned message cleaner falls back to the authenticated own chat',async()=>{const h=session();h.message.key.participant='';h.message.participant='';await requestReadStateRecovery(h.creds,async()=> 'request-1');assert.equal(await acceptReadStateRecovery(h.creds,h.message,h.response),true);assert.equal(h.calls.length,1);});
+
+test('a missing-collection retry requests version zero without overwriting its stored cursor',()=>{const stored={version:900};assert.equal(recoveryQueryVersion(stored.version,0),900);assert.equal(recoveryQueryVersion(stored.version,1),0);assert.equal(recoveryQueryVersion(0,0),0);assert.equal(stored.version,900);for(const v of[-1,NaN,1.5,Number.MAX_SAFE_INTEGER+1])assert.throws(()=>recoveryQueryVersion(v,1));});
