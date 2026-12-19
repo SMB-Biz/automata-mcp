@@ -22,7 +22,7 @@ export default defineKindTool({
       if (forumDialog && page.readScope !== 'forum-dialog') throw createError({ statusCode: 502, message: 'Bridge did not confirm the requested forum dialog read scope.' })
       const now = Date.now()
       const messages = page.messages.map(message => ({ ...message,
-        ...(!page.forum && topicId === undefined && !forumDialog && { reviewReceipt: issueTelegramReviewReceipt(`${auth.telegram.apiKey}:${auth.telegram.accountUserId}`, auth.tokenId, chatId, message.messageId, page.asOf, now) }),
+        ...(page.forum === false && topicId === undefined && !forumDialog && { reviewReceipt: issueTelegramReviewReceipt(`${auth.telegram.apiKey}:${auth.telegram.accountUserId}`, auth.tokenId, chatId, message.messageId, page.asOf, now) }),
         markEligible: !message.fromMe && !message.service,
         readReceipt: issueTelegramReadReceipt(`${auth.telegram.apiKey}:${auth.telegram.accountUserId}`, auth.tokenId, chatId, message.messageId, now, topicId, page.asOf, { forumDialog, markEligible: !message.fromMe && !message.service }),
       }))

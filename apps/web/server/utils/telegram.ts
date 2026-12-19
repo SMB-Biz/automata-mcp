@@ -653,6 +653,7 @@ export function pairingView(bridge: BridgeSessionState, qr?: BridgeQr['qr']): Te
 }
 
 export interface TelegramReadState {
+  forum?: boolean
   readScope?: 'forum-dialog'
   verified?: boolean
   verifiedThroughId?: number
