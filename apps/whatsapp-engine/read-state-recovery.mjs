@@ -114,8 +114,15 @@ export async function acceptReadStateRecovery(creds, message, response) {
     || response.peerDataOperationRequestType !== 8) return false;
   // Called only after the library's authenticated Signal decrypt. Still require
   // own-account origin; a response from any ordinary chat is never trusted.
-  let resolved = [];
-  try { resolved = await state.dependencies.ownJids?.() ?? []; } catch { /* fail closed on unknown own mapping */ }
+  console.info(JSON.stringify({ event: 'helpful_read_state_recovery_received', results: Array.isArray(response.peerDataOperationResult) ? response.peerDataOperationResult.length : 0 }));
+  let resolved = [], identityTimer;
+  try {
+    resolved = await Promise.race([
+      Promise.resolve(state.dependencies.ownJids?.() ?? []),
+      new Promise(resolve => { identityTimer = setTimeout(() => resolve([]), state.dependencies.identityTimeoutMs ?? 5000); }),
+    ]);
+  } catch { /* fail closed on unknown own mapping */ }
+  finally { clearTimeout(identityTimer); }
   const own = [creds.me?.id, creds.me?.lid, ...resolved].map(recoveryJid).filter(Boolean);
   const source = [message.key?.participant, message.participant, message.key?.remoteJid].find(jid => typeof jid === 'string' && jid.length);
   if (message.key?.fromMe !== true || !own.includes(recoveryJid(message.key?.remoteJid)) || !own.includes(recoveryJid(source))) {
@@ -134,13 +141,15 @@ export async function acceptReadStateRecovery(creds, message, response) {
   const data = results[0]?.syncdSnapshotFatalRecoveryResponse;
   if (!data) return false;
   request.answering = true;
+  let stage = 'parse';
   try {
     const recovery = parseRecovery(data.collectionSnapshot, data.isCompressed === true);
+    stage = 'apply';
     const applied = await state.dependencies.apply(recovery, () => state.request === request && request.until >= Date.now());
     console.info(JSON.stringify({ event: 'helpful_read_state_recovery_result', collection: 'regular_low', applied: applied === true, records: recovery.records.length }));
     return applied === true;
   } catch {
-    console.warn(JSON.stringify({ event: 'helpful_read_state_recovery_refused', collection: 'regular_low' }));
+    console.warn(JSON.stringify({ event: 'helpful_read_state_recovery_refused', collection: 'regular_low', stage }));
     return false;
   } finally { if (state.request === request) state.request = null; }
 }

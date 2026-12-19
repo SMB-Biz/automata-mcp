@@ -14,7 +14,7 @@ source = replaceOnce(source, '    const isAppStateConnectionActive = (connection
         ownJids: async () => {
             const pn = jidNormalizedUser(authState.creds.me?.id);
             if (!pn.endsWith('@s.whatsapp.net')) return [];
-            const lid = await signalRepository.lidMapping.getLIDForPN(pn);
+            const lid = await signalRepository.lidMapping.getLIDForPN(pn, { useUSync: false });
             return lid ? [lid] : [];
         },
         apply: async (recovery, stillRequested) => {
