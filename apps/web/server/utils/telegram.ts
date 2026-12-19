@@ -673,6 +673,6 @@ export interface TelegramUnreadPage extends TelegramReadState {
   throughId: number
   hasMore: boolean
   nextAfterId?: number
-  messages: { messageId: number, fromMe: boolean, service?: boolean, hasMedia?: boolean, senderId?: string, topicId?: number, text: string, timestamp: string }[]
+  messages: { messageId: number, fromMe: boolean, service?: boolean, hasMedia?: boolean, mediaKind?: string, mediaStatus?: 'none' | 'link-preview' | 'downloadable' | 'self-destructing' | 'unsupported-or-unavailable', attachment?: { mediaType: string, mimeType: string, fileName?: string, size?: number }, senderId?: string, topicId?: number, text: string, timestamp: string }[]
   note: string
 }

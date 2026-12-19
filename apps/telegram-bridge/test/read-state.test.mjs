@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Api } from 'teleproto'
-import { readState, markRead, unreadPage, forumTopics } from '../src/read-state.ts'
+import { readState, markRead, unreadPage, forumTopics, unreadMediaSummary } from '../src/read-state.ts'
 import { SessionManager } from '../src/sessions.ts'
 import { SyncStore } from '../src/sync/store.ts'
 import { createBridgeServer } from '../src/http.ts'
@@ -431,4 +431,27 @@ test('unknown peer in a batch is unknown rather than a false zero and does not p
   manager.connectedClient = () => client()
   const result = await manager.chatReadStates('session', ['42', '99'])
   assert.equal(result[0].unreadCount, 5); assert.equal(result[1].unreadCount, undefined); assert(result[1].error)
+})
+
+
+test('live unread metadata distinguishes link previews from actual, unavailable and disappearing attachments', async () => {
+  assert.equal(unreadMediaSummary(undefined).mediaStatus, 'none')
+  assert.equal(unreadMediaSummary(new Api.MessageMediaEmpty({})).hasMedia, false)
+  const link = new Api.MessageMediaWebPage({ webpage: new Api.WebPageEmpty({ id: 1n }) })
+  assert.equal(unreadMediaSummary(link).mediaStatus, 'link-preview')
+  assert.equal(unreadMediaSummary(link).mediaKind, 'webPage')
+  assert.equal(unreadMediaSummary(link).attachment, undefined)
+  const document = new Api.Document({ id: 2n, accessHash: 3n, fileReference: Buffer.alloc(0), date: 100, mimeType: 'audio/ogg',
+    size: 50n, dcId: 1, attributes: [new Api.DocumentAttributeAudio({ duration: 1, voice: true })] })
+  const voice = new Api.MessageMediaDocument({ document })
+  assert.equal(unreadMediaSummary(voice).mediaStatus, 'downloadable')
+  assert.equal(unreadMediaSummary(voice).attachment.mediaType, 'voice')
+  assert.equal(unreadMediaSummary(voice).attachment.size, 50)
+  assert.equal(unreadMediaSummary(new Api.MessageMediaDocument({ document, ttlSeconds: 5 })).mediaStatus, 'self-destructing')
+  assert.equal(unreadMediaSummary(new Api.MessageMediaDocument({ document: new Api.DocumentEmpty({ id: 2n }) })).mediaStatus, 'unsupported-or-unavailable')
+  const withLink = message(11); withLink.media = link
+  const withVoice = message(12); withVoice.media = voice
+  const page = await unreadPage({ ...client(), getMessages: async () => [withLink, withVoice] }, peer, '42', 10)
+  assert.deepEqual(page.messages.map(m => m.mediaStatus), ['link-preview', 'downloadable'])
+  assert.equal(page.throughId, 15)
 })
