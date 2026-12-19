@@ -270,7 +270,7 @@ export async function pendingTelegramTriageWork(auth: McpAuth, limit: number, de
   const triage = await telegramTriageStatus(auth)
   return { pendingOnly: true, workQueue, heldReviewed,
     queueCoverage: { offered: workQueue.length, knownPending: triage && 'queuedChats' in triage && typeof triage.queuedChats === 'number' ? triage.queuedChats : null,
-      activityDiscoveryOffered: workQueue.filter(row => row.workKind === 'activity-discovery').length,
+      activityDiscoveryOffered: workQueue.filter(row => !!row && typeof row === 'object' && 'workKind' in row && row.workKind === 'activity-discovery').length,
       completeContentReview: false,
       note: 'This is one rotating offer, not all pending work or proof of review. Process unattempted candidates, then request another pendingOnly batch within the run budget. Activity discovery is not a failed-provider retry; preserve every unfinished cursor.' },
     holdNote: 'Held messages remain unread and included in totals. This is caller-supplied review prioritization, not independent proof of semantic review. Any new message/edit, unknown state, expiry or due follow-up reoffers them. Forum holds are not accepted.',  triage,
