@@ -1106,12 +1106,22 @@ export async function telegramTriageActivity(instance: AppInstance, ids: string[
 }
 
 
+/** Content change times exclude routine chat/status refresh bookkeeping. */
+export async function telegramReviewedHoldMetadataQuery(sql: Sql, sessionId: string, ids: string[]) {
+  if (!ids.length) return []
+  return await sql<Array<{ chatId: string, forum: boolean, topMessageId: number | string | null, changedAt: Date }>>`
+    SELECT c.chat_id::text AS "chatId", c.is_forum AS forum, c.top_message_id AS "topMessageId",
+      GREATEST(c.last_message_at, changes.changed_at) AS "changedAt"
+    FROM telegram.chats c LEFT JOIN LATERAL (
+      SELECT max(GREATEST(m.edit_date, m.deleted_at)) AS changed_at FROM telegram.messages m
+      WHERE m.session_id = c.session_id AND m.chat_id = c.chat_id
+    ) changes ON true
+    WHERE c.session_id = ${sessionId} AND c.chat_id = ANY(${ids}::bigint[])`
+}
+
 /** Strictly scoped metadata for request-only reviewed holds; no message content. */
 export async function telegramTriageHoldMetadata(instance: AppInstance, ids: string[]) {
   if (!ids.length) return []
   const { query } = await telegramDbFor(instance)
-  return await guarded('read scoped triage hold metadata', () => query(sql => sql<Array<{
-    chatId: string, forum: boolean, topMessageId: number | string | null, changedAt: Date,
-  }>>`SELECT chat_id::text AS "chatId", is_forum AS forum, top_message_id AS "topMessageId", updated_at AS "changedAt"
-    FROM telegram.chats WHERE session_id = ${sessionIdOf(instance)} AND chat_id = ANY(${ids}::bigint[])`))
+  return await guarded('read scoped triage hold metadata', () => query(sql => telegramReviewedHoldMetadataQuery(sql, sessionIdOf(instance), ids)))
 }

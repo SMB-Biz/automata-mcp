@@ -84,3 +84,31 @@ test('real PostgreSQL migration, status retry, stale-result races and topic isol
   }
   finally { await sql.end() }
 })
+
+
+test('real PostgreSQL status refresh does not masquerade as a content edit for reviewed holds', {skip:!process.env.TRIAGE_TEST_DATABASE_URL},async()=>{
+  const sql=postgres(process.env.TRIAGE_TEST_DATABASE_URL,{max:1})
+  try {
+    assert.equal((await sql`SELECT current_database() AS name`)[0].name,'automata_triage_test')
+    await sql`CREATE SCHEMA telegram`
+    await sql`CREATE TABLE telegram.chats(session_id text,chat_id bigint,is_forum boolean,top_message_id bigint,last_message_at timestamptz,updated_at timestamptz)`
+    await sql`CREATE TABLE telegram.messages(session_id text,chat_id bigint,edit_date timestamptz,deleted_at timestamptz)`
+    const old=new Date(Date.now()-3600000)
+    await sql`INSERT INTO telegram.chats VALUES('account',1,false,10,${old},${old}),('other',1,false,99,now(),now()),('account',9,false,99,now(),now())`
+    await sql`INSERT INTO telegram.messages VALUES('account',1,NULL,NULL),('other',1,now(),NULL),('account',9,now(),NULL)`
+    const api=load('../server/utils/telegram-db.ts')
+    const get=()=>api.telegramReviewedHoldMetadataQuery(sql,'account',['1'])
+    let rows=await get();assert.equal(rows.length,1);assert.equal(rows[0].topMessageId,'10');assert.equal(rows[0].changedAt.getTime(),old.getTime())
+    await sql`UPDATE telegram.chats SET updated_at=now() WHERE session_id='account' AND chat_id=1`
+    rows=await get();assert.equal(rows[0].changedAt.getTime(),old.getTime())
+    const edited=new Date(Date.now()-5000)
+    await sql`UPDATE telegram.messages SET edit_date=${edited} WHERE session_id='account' AND chat_id=1`
+    assert.equal((await get())[0].changedAt.getTime(),edited.getTime())
+    const deleted=new Date()
+    await sql`UPDATE telegram.messages SET deleted_at=${deleted} WHERE session_id='account' AND chat_id=1`
+    assert.equal((await get())[0].changedAt.getTime(),deleted.getTime())
+    await sql`UPDATE telegram.chats SET top_message_id=11 WHERE session_id='account' AND chat_id=1`
+    assert.equal((await get())[0].topMessageId,'11')
+    assert.equal((await api.telegramReviewedHoldMetadataQuery(sql,'account',[])).length,0)
+  }finally{await sql.end()}
+})
