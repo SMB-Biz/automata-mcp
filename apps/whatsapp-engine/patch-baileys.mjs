@@ -11,6 +11,12 @@ function replaceOnce(source, old, next) {
 let path = join(lib, 'Socket/chats.js'), source = readFileSync(path, 'utf8');
 source = "import { registerReadStateRecovery, requestReadStateRecovery, buildRecoveryState } from '../Utils/helpful-read-state-recovery.mjs';\nimport { LTHashAntiTampering } from 'baileys-core';\n" + source;
 source = replaceOnce(source, '    const isAppStateConnectionActive = (connection) =>', `    registerReadStateRecovery(authState.creds, {
+        ownJids: async () => {
+            const pn = jidNormalizedUser(authState.creds.me?.id);
+            if (!pn.endsWith('@s.whatsapp.net')) return [];
+            const lid = await signalRepository.lidMapping.getLIDForPN(pn);
+            return lid ? [lid] : [];
+        },
         apply: async (recovery, stillRequested) => {
             const connection = appStateConnection;
             return appStatePatchMutex.mutex('regular_low', async () => {

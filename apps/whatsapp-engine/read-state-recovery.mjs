@@ -101,17 +101,29 @@ export async function requestReadStateRecovery(creds, send) {
     return true;
   } catch { state.request = null; return false; }
 }
+/** Canonical own identities: explicit PN/LID namespaces, device/agent suffixes.
+ * c.us is WhatsApp's PN alias. Numeric coincidence across namespaces is not identity. */
+export function recoveryJid(jid) {
+  if (typeof jid !== 'string') return '';
+  const match = /^(\d+)(?:_\d+)?(?::\d+)?@(s\.whatsapp\.net|c\.us|lid)$/.exec(jid);
+  return match ? match[1] + '@' + (match[2] === 'c.us' ? 's.whatsapp.net' : match[2]) : '';
+}
 export async function acceptReadStateRecovery(creds, message, response) {
   const state = sessions.get(creds), request = state?.request;
   if (!request || request.answering || request.until < Date.now() || !request.id || response?.stanzaId !== request.id
     || response.peerDataOperationRequestType !== 8) return false;
   // Called only after the library's authenticated Signal decrypt. Still require
   // own-account origin; a response from any ordinary chat is never trusted.
-  const normalize = jid => typeof jid === 'string' ? jid.replace(/:\d+(?=@)/, '') : '';
-  const own = [creds.me?.id, creds.me?.lid].filter(Boolean).map(normalize);
-  const source = message.key?.participant ?? message.participant ?? message.key?.remoteJid;
-  if (message.key?.fromMe !== true || !own.includes(normalize(message.key?.remoteJid)) || !own.includes(normalize(source))) {
-    console.warn(JSON.stringify({ event: 'helpful_read_state_recovery_origin_refused', ownDirection: message.key?.fromMe === true, ownChat: own.includes(normalize(message.key?.remoteJid)), ownSender: own.includes(normalize(source)) }));
+  let resolved = [];
+  try { resolved = await state.dependencies.ownJids?.() ?? []; } catch { /* fail closed on unknown own mapping */ }
+  const own = [creds.me?.id, creds.me?.lid, ...resolved].map(recoveryJid).filter(Boolean);
+  const source = [message.key?.participant, message.participant, message.key?.remoteJid].find(jid => typeof jid === 'string' && jid.length);
+  if (message.key?.fromMe !== true || !own.includes(recoveryJid(message.key?.remoteJid)) || !own.includes(recoveryJid(source))) {
+    const namespace = typeof source === 'string' ? source.split('@')[1] : undefined;
+    console.warn(JSON.stringify({ event: 'helpful_read_state_recovery_origin_refused', ownDirection: message.key?.fromMe === true,
+      ownChat: own.includes(recoveryJid(message.key?.remoteJid)), ownSender: own.includes(recoveryJid(source)),
+      sourceNamespace: ['s.whatsapp.net','c.us','lid','hosted','hosted.lid'].includes(namespace) ? namespace : 'other-or-missing',
+      sourceMissing: !source, credentialLidPresent: !!creds.me?.lid, resolvedOwnIds: resolved.length }));
     return false;
   }
   // If the sender device is exposed, only device zero (the primary) is allowed.
