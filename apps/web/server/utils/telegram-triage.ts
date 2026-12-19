@@ -267,29 +267,40 @@ export async function pendingTelegramTriageWork(auth: McpAuth, limit: number, de
   const workQueue = await sql.begin(tx => offerTelegramTriageWork(tx, auth, Math.min(limit, 30), heldReviewed.map(h => h.chatId)))
   await sql`UPDATE app.telegram_triage_scans SET last_queue_check_at = now() WHERE token_id = ${auth.tokenId} AND account_user_id = ${auth.telegram.accountUserId!}`
   console.info(JSON.stringify({ event: 'telegram_triage_queue_check', tokenId: auth.tokenId, at: new Date().toISOString(), returned: workQueue.length, held: heldReviewed.length }))
+  const triage = await telegramTriageStatus(auth)
   return { pendingOnly: true, workQueue, heldReviewed,
-    holdNote: 'Held messages remain unread and included in totals. This is caller-supplied review prioritization, not independent proof of semantic review. Any new message/edit, unknown state, expiry or due follow-up reoffers them. Forum holds are not accepted.',  triage: await telegramTriageStatus(auth),
+    queueCoverage: { offered: workQueue.length, knownPending: triage?.queuedChats ?? null,
+      activityDiscoveryOffered: workQueue.filter(row => row.workKind === 'activity-discovery').length,
+      completeContentReview: false,
+      note: 'This is one rotating offer, not all pending work or proof of review. Process unattempted candidates, then request another pendingOnly batch within the run budget. Activity discovery is not a failed-provider retry; preserve every unfinished cursor.' },
+    holdNote: 'Held messages remain unread and included in totals. This is caller-supplied review prioritization, not independent proof of semantic review. Any new message/edit, unknown state, expiry or due follow-up reoffers them. Forum holds are not accepted.',  triage,
     note: 'Fast content queue from scoped saved statuses and synced activity; NO live Telegram scan was performed. Counts can be stale and activity is only a candidate. Fetch actual unread messages, review every safe-prefix message, then use exact receipts and verify the mark. Keep important, unchecked, unknown and Eve excluded content untouched. Process content before at most one background metadata batch; do not wait for a full sweep.' }
 }
 
-/** Reserve capacity for known unread/new activity, while still retrying unknowns.
+/** Reserve separate capacity for new activity and known unread, while retrying unknowns.
  * Thousands of old unknown statuses must not crowd the content lane out. */
-async function offerTelegramTriageWork(tx: TransactionSql<{}>, auth: McpAuth, take: number, deferredIds: string[] = []) {
+export async function offerTelegramTriageWork(tx: TransactionSql<{}>, auth: McpAuth, take: number, deferredIds: string[] = []) {
   if (auth.kind !== 'telegram' || !auth.scope.chatJids.length) return []
   await tx`SELECT pg_advisory_xact_lock(hashtextextended(${`${auth.tokenId}:${auth.telegram.accountUserId}`}, 0))`
-  const knownQuota = Math.max(1, take - 2)
+  const discoveryQuota = Math.max(1, Math.floor(take / 2))
+  const knownQuota = Math.max(1, take - 2 - discoveryQuota)
   const queue = await tx`WITH ranked AS (
     SELECT chat_id AS "chatId", unread_count AS "unreadCount", marked_unread AS "markedUnread",
       status_error AS "statusError", last_status_at AS "lastStatusAt", last_fetched_at AS "lastFetchedAt",
       last_verified_read_id AS "lastVerifiedReadId", observed_top_id AS "lastObservedTopId", next_retry_at AS "nextRetryAt", last_offered_at,
       (unread_count > 0 OR marked_unread OR status_error = 'Synced activity requires live unread verification.') IS TRUE AS actionable,
-      row_number() OVER (PARTITION BY ((unread_count > 0 OR marked_unread OR status_error = 'Synced activity requires live unread verification.') IS TRUE)
+      CASE WHEN status_error = 'Synced activity requires live unread verification.' THEN 'activity-discovery'
+        WHEN unread_count > 0 OR marked_unread THEN 'known-unread' ELSE 'status-retry' END AS "workKind",
+      row_number() OVER (PARTITION BY (CASE WHEN status_error = 'Synced activity requires live unread verification.' THEN 'activity-discovery'
+        WHEN unread_count > 0 OR marked_unread THEN 'known-unread' ELSE 'status-retry' END)
         ORDER BY last_offered_at NULLS FIRST, chat_id) AS rank
     FROM app.telegram_triage_chats WHERE token_id = ${auth.tokenId} AND account_user_id = ${auth.telegram.accountUserId!}
       AND chat_id IN ${tx(auth.scope.chatJids)} AND (unread_count > 0 OR marked_unread OR status_error IS NOT NULL)
       AND (status_error IS NULL OR status_error = 'Synced activity requires live unread verification.' OR next_retry_at <= now())
       ${deferredIds.length ? tx`AND chat_id NOT IN ${tx(deferredIds)}` : tx``}
-    ) SELECT * FROM ranked WHERE actionable OR rank <= 2 ORDER BY CASE WHEN actionable AND rank <= ${knownQuota} THEN 0
+    ) SELECT * FROM ranked WHERE actionable OR rank <= 2 ORDER BY CASE
+      WHEN "workKind" = 'activity-discovery' AND rank <= ${discoveryQuota} THEN 0
+      WHEN "workKind" = 'known-unread' AND rank <= ${knownQuota} THEN 0
       WHEN NOT actionable AND rank <= 2 THEN 1 ELSE 2 END, last_offered_at NULLS FIRST, "chatId" LIMIT ${take}`
   for (const row of queue) await tx`UPDATE app.telegram_triage_chats SET last_offered_at = now()
     WHERE token_id = ${auth.tokenId} AND account_user_id = ${auth.telegram.accountUserId!} AND chat_id = ${row.chatId}`

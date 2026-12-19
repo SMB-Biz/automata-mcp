@@ -112,3 +112,39 @@ test('real PostgreSQL status refresh does not masquerade as a content edit for r
     assert.equal((await api.telegramReviewedHoldMetadataQuery(sql,'account',[])).length,0)
   }finally{await sql.end()}
 })
+
+
+test('real queue reserves discovery capacity under a large unchanged unread backlog and rotates all candidates', {skip:!process.env.TRIAGE_TEST_DATABASE_URL},async()=>{
+  const sql=postgres(process.env.TRIAGE_TEST_DATABASE_URL,{max:1})
+  try {
+    assert.equal((await sql`SELECT current_database() AS name`)[0].name,'automata_triage_test')
+    await sql`INSERT INTO app.mcp_tokens(id) VALUES('rotation-token')`
+    const ids=[]
+    for(let i=0;i<60;i++){
+      const id=String(1000+i);ids.push(id)
+      await sql`INSERT INTO app.telegram_triage_chats(token_id,account_user_id,chat_id,unread_count,last_status_at) VALUES('rotation-token','account',${id},3,now())`
+    }
+    const discovered=Array.from({length:14},(_,i)=>String(2000+i));ids.push(...discovered)
+    for(const id of discovered) await sql`INSERT INTO app.telegram_triage_chats(token_id,account_user_id,chat_id,status_error,last_status_at)
+      VALUES('rotation-token','account',${id},'Synced activity requires live unread verification.','epoch')`
+    await sql`INSERT INTO app.telegram_triage_chats(token_id,account_user_id,chat_id,status_error,last_status_at,next_retry_at)
+      VALUES('rotation-token','account','3000','timeout','epoch','epoch'),
+      ('rotation-token','account','3001','timeout','epoch',now()+interval '1 hour'),
+      ('rotation-token','other','2999','Synced activity requires live unread verification.','epoch','epoch'),
+      ('rotation-token','account','Eve','Synced activity requires live unread verification.','epoch','epoch')`
+    ids.push('3000','3001')
+    const auth={kind:'telegram',tokenId:'rotation-token',telegram:{accountUserId:'account'},scope:{chatJids:ids}}
+    const api=load('../server/utils/telegram-triage.ts')
+    const first=await sql.begin(tx=>api.offerTelegramTriageWork(tx,auth,20))
+    assert.equal(first.length,20)
+    assert.equal(first.filter(r=>r.workKind==='activity-discovery').length,10)
+    assert(first.some(r=>r.workKind==='known-unread'))
+    assert(first.some(r=>r.chatId==='3000'))
+    assert(!first.some(r=>['3001','2999','Eve'].includes(r.chatId)))
+    const second=await sql.begin(tx=>api.offerTelegramTriageWork(tx,auth,20))
+    const seen=new Set([...first,...second].filter(r=>r.workKind==='activity-discovery').map(r=>r.chatId))
+    assert(discovered.every(id=>seen.has(id)))
+    const counts=await sql`SELECT unread_count FROM app.telegram_triage_chats WHERE token_id='rotation-token' AND unread_count IS NOT NULL`
+    assert(counts.every(r=>r.unread_count===3))
+  }finally{await sql.end()}
+})
