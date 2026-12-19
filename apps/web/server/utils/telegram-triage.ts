@@ -269,7 +269,7 @@ export async function pendingTelegramTriageWork(auth: McpAuth, limit: number, de
   console.info(JSON.stringify({ event: 'telegram_triage_queue_check', tokenId: auth.tokenId, at: new Date().toISOString(), returned: workQueue.length, held: heldReviewed.length }))
   const triage = await telegramTriageStatus(auth)
   return { pendingOnly: true, workQueue, heldReviewed,
-    queueCoverage: { offered: workQueue.length, knownPending: triage?.queuedChats ?? null,
+    queueCoverage: { offered: workQueue.length, knownPending: triage && 'queuedChats' in triage && typeof triage.queuedChats === 'number' ? triage.queuedChats : null,
       activityDiscoveryOffered: workQueue.filter(row => row.workKind === 'activity-discovery').length,
       completeContentReview: false,
       note: 'This is one rotating offer, not all pending work or proof of review. Process unattempted candidates, then request another pendingOnly batch within the run budget. Activity discovery is not a failed-provider retry; preserve every unfinished cursor.' },
@@ -284,7 +284,7 @@ export async function offerTelegramTriageWork(tx: TransactionSql<{}>, auth: McpA
   await tx`SELECT pg_advisory_xact_lock(hashtextextended(${`${auth.tokenId}:${auth.telegram.accountUserId}`}, 0))`
   const discoveryQuota = Math.max(1, Math.floor(take / 2))
   const knownQuota = Math.max(1, take - 2 - discoveryQuota)
-  const queue = await tx`WITH ranked AS (
+  const queue = await tx<Array<{ chatId: string, workKind: 'activity-discovery' | 'known-unread' | 'status-retry' } & Record<string, unknown>>>`WITH ranked AS (
     SELECT chat_id AS "chatId", unread_count AS "unreadCount", marked_unread AS "markedUnread",
       status_error AS "statusError", last_status_at AS "lastStatusAt", last_fetched_at AS "lastFetchedAt",
       last_verified_read_id AS "lastVerifiedReadId", observed_top_id AS "lastObservedTopId", next_retry_at AS "nextRetryAt", last_offered_at,
