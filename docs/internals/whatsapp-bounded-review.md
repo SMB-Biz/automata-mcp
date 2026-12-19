@@ -53,3 +53,25 @@ Protocol references: Baileys `PeerDataOperationRequestType` value 8 and
 `ec30606e790b56e357213901eab07a3e2ebf18f4` `SyncdSnapshotRecovery` schema and
 `AppStateProcessor::apply_snapshot_recovery`. Unlike a permissive decoder,
 this does not ignore decryption or disable integrity verification.
+
+## Persisted keys and paired-phone reply handling
+
+The engine auth store must restore protobuf JSON with
+`AppStateSyncKeyData.fromObject`, not `create`: `create` leaves base64 byte fields
+as strings. The engine image exercises the actual pinned protobuf implementation
+with a serialize/load byte-preservation regression. Strict 32-byte normalization
+also guards the app-state processor; malformed inputs do not become new keys.
+
+Only recovery peer operation8 uses bare protocol-control encoding to the paired
+phone; normal chat mirroring remains unchanged. Its request ID is reserved before
+send. Replies require own-account direction, canonical owned PN/LID identities,
+known request identity, and primary device zero when exposed. An empty participant
+introduced by Baileys `cleanMessage` is absent, not a different sender. Unknown
+PN/LID identities do not become equivalent merely because their digits match.
+Optional own-PN→LID lookup is local-only (`useUSync:false`) and bounded to five
+seconds; inbound recovery never waits indefinitely for network discovery.
+
+Do not claim marking is operational from CI or connection health alone. A fresh
+bounded live mark and sustained connection observation are required. Server
+`item-not-found` after a fresh pairing is not an empty/read chat. Keep unread
+messages and automatic marks paused if the collection or recovery is unverified.
