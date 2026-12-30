@@ -1125,3 +1125,18 @@ export async function telegramTriageHoldMetadata(instance: AppInstance, ids: str
   const { query } = await telegramDbFor(instance)
   return await guarded('read scoped triage hold metadata', () => query(sql => telegramReviewedHoldMetadataQuery(sql, sessionIdOf(instance), ids)))
 }
+
+// Management dashboard only. Filter before paging so a quiet new group is discoverable.
+export async function telegramPendingDirectory(instance: AppInstance, known: string[], offset: number, search: string) {
+  const { query } = await telegramDbFor(instance)
+  const session = sessionIdOf(instance)
+  const pattern = '%' + escapeLike(search) + '%'
+  return guarded('review Telegram directory', () => query(sql => sql<Array<{
+    id: string, title: string, members: number | null, total: string
+  }>>`
+    SELECT chat_id::text AS id, coalesce(title, chat_id::text) AS title, participant_count AS members, count(*) OVER () AS total
+    FROM telegram.chats WHERE session_id = ${session}
+      AND NOT (chat_id = ANY(${known}::bigint[]))
+      AND (coalesce(title, chat_id::text) ILIKE ${pattern} OR chat_id::text = ${search})
+    ORDER BY last_message_at DESC NULLS LAST, chat_id DESC LIMIT 25 OFFSET ${offset}`))
+}

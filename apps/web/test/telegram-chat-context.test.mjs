@@ -26,6 +26,7 @@ function harness({ rows = [], ids = ['1', '2'], titles = {}, account = 'account-
   }, { json: value => value })
   const m = load('../server/utils/telegram-chat-context.ts', {
     createError: error, appDb: async () => sql,
+    withTelegramChatGrants: async () => [],
     assertChatAllowed: (_, id) => { if (!ids.includes(id)) throw Error('denied') },
     telegramChat: async (_, id) => ({ chatId: id, title: titles[id] ?? 'Ordinary', type: 'private' }),
     telegramCredentialsForInstance: () => ({}), createTelegramBridge: () => ({ state: async () => ({ me: { id: account } }) }),

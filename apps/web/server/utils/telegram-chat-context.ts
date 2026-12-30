@@ -55,6 +55,7 @@ export async function telegramManagedContextAccess(instance: AppInstance, chatId
   if (!account) throw createError({ statusCode: 409, message: 'Verify the linked Telegram account first.' })
   const c = useRuntimeConfig()
   const ids = consentedTelegramChats([c.telegramAiConsent, c.telegramAiConsentPart2, c.telegramAiConsentPart3, c.telegramAiConsentPart4].join(''), instance.id, account)
+  if (!ids.includes(chatId)) ids.push(...(await withTelegramChatGrants(instance, account, [])))
   if (!ids.includes(chatId)) throw createError({ statusCode: 403, message: 'Chat is not currently approved and consented.' })
   const chat = await telegramChat(instance, chatId)
   if (!chat || !archiveChatAllowed(chat, ids)) throw createError({ statusCode: 403, message: 'Chat context is excluded or unavailable.' })

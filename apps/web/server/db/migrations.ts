@@ -1213,4 +1213,25 @@ export const APP_MIGRATIONS: AppMigration[] = [
     `,
   },
 
+  {
+    name: '0041_telegram_chat_grants',
+    sql: /* sql */ `
+      CREATE TABLE app.telegram_chat_grants (
+        instance text NOT NULL REFERENCES app.instances(id) ON DELETE CASCADE,
+        account_user_id text NOT NULL,
+        chat_id text NOT NULL,
+        title text NOT NULL,
+        participant_count integer,
+        evidence_ref text NOT NULL,
+        valid_until timestamptz NOT NULL,
+        decided_at timestamptz NOT NULL DEFAULT now(),
+        decided_by text REFERENCES app.users(id) ON DELETE SET NULL,
+        revoked_at timestamptz,
+        revoked_by text REFERENCES app.users(id) ON DELETE SET NULL,
+        PRIMARY KEY(instance, account_user_id, chat_id, decided_at)
+      );
+      CREATE UNIQUE INDEX telegram_current_grant ON app.telegram_chat_grants(instance, account_user_id, chat_id)
+        WHERE revoked_at IS NULL;
+    `,
+  },
 ]
